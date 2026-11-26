@@ -7926,6 +7926,8 @@
     "As low as 10% of official prices": "低至官方价格 1 折",
     "Per-model pricing is configured in the console and always matches the pricing page.": "按模型定价在控制台配置，与定价页面始终一致。",
     "New API · AI Gateway": "New API · AI 网关",
-    "Video Access": "視頻接入"
+    "Video Access": "視頻接入",
+    "Video Parsing": "視頻解析",
+    "Only channels with video parsing enabled serve requests that carry a video payload": "只有開啟視頻解析的渠道才會接收帶視頻內容的請求"
   }
 }

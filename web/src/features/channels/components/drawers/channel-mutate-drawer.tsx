@@ -2102,6 +2102,32 @@ export function ChannelMutateDrawer({
     />
   )
 
+  const videoParsingField = (
+    <FormField
+      control={form.control}
+      name='video_parsing_enabled'
+      render={({ field }) => (
+        <FormItem className='flex items-center justify-between px-4 py-3'>
+          <div className='space-y-0.5'>
+            <FormLabel>{t('Video Parsing')}</FormLabel>
+            <FormDescription>
+              {t(
+                'Only channels with video parsing enabled serve requests that carry a video payload'
+              )}
+            </FormDescription>
+          </div>
+          <FormControl>
+            <Switch
+              disabled={sensitiveLocked}
+              checked={field.value}
+              onCheckedChange={field.onChange}
+            />
+          </FormControl>
+        </FormItem>
+      )}
+    />
+  )
+
   const formatFields = currentType === 1 && (
     <FormField
       control={form.control}
@@ -5035,6 +5061,7 @@ export function ChannelMutateDrawer({
                   supported={responsesWebsocketSupported}
                   disabled={sensitiveLocked || isSubmitting}
                 />
+                {videoParsingField}
                 {formatFields}
                 {ollamaOpenAIChatFields}
                 {thinkingFields}

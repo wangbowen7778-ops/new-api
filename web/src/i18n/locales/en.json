@@ -7818,6 +7818,8 @@
     "Map upstream 429 error keywords to a strategy. action: retry (cooldown then switch channel), retry_no_cooldown (switch channel immediately, no cooldown), cooldown_only (fail fast) or wait_retry (sleep on the same channel for the upstream retry-after, capped by wait_max_seconds). Unmatched 429s keep the built-in 3s-60s retry cooldown.": "Map upstream 429 error keywords to a strategy. action: retry (cooldown then switch channel), retry_no_cooldown (switch channel immediately, no cooldown), cooldown_only (fail fast) or wait_retry (sleep on the same channel for the upstream retry-after, capped by wait_max_seconds). Unmatched 429s keep the built-in 3s-60s retry cooldown.",
     "Channel 429 policies must be a JSON array": "Channel 429 policies must be a JSON array",
     "Channel 429 policies must be valid JSON": "Channel 429 policies must be valid JSON",
-    "Video Access": "Video Access"
+    "Video Access": "Video Access",
+    "Video Parsing": "Video Parsing",
+    "Only channels with video parsing enabled serve requests that carry a video payload": "Only channels with video parsing enabled serve requests that carry a video payload"
   }
 }
