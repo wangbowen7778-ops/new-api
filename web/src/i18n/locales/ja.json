@@ -5248,7 +5248,7 @@
     "Quality {{quality}}": "品質 {{quality}}",
     "Quantity": "数量",
     "QuantumNous": "QuantumNous",
-    "Query": "Query",
+    "Query": "照会",
     "Query Balance": "クエリ残高",
     "Query Param": "クエリパラメータ",
     "Querying...": "クエリ中...",
@@ -7820,6 +7820,15 @@
     "Channel 429 policies must be valid JSON": "チャネル429ポリシーは有効なJSONである必要があります",
     "Video Access": "動画アクセス",
     "Video Parsing": "動画解析",
-    "Only channels with video parsing enabled serve requests that carry a video payload": "動画解析が有効なチャネルのみ、動画を含むリクエストを受信します"
+    "Only channels with video parsing enabled serve requests that carry a video payload": "動画解析が有効なチャネルのみ、動画を含むリクエストを受信します",
+    "Token Query": "トークン照会",
+    "Enter an API key to review the calls it made and the quota it consumed.": "APIキーを入力すると、その呼び出し履歴と消費クォータを確認できます",
+    "Query failed": "照会に失敗しました",
+    "Total calls": "総呼び出し数",
+    "Total quota": "合計クォータ",
+    "This token has no call records yet.": "このトークンにはまだ呼び出し記録がありません",
+    "Showing the 50 most recent calls.": "直近 50 件の呼び出しのみ表示",
+    "Prompt tokens": "入力トークン",
+    "Completion tokens": "出力トークン"
   }
 }

@@ -5248,7 +5248,7 @@
     "Quality {{quality}}": "Chất lượng {{quality}}",
     "Quantity": "Số lượng",
     "QuantumNous": "QuantumNous",
-    "Query": "Query",
+    "Query": "Tra cứu",
     "Query Balance": "Truy vấn số dư",
     "Query Param": "Query param",
     "Querying...": "Đang truy vấn...",
@@ -7820,6 +7820,15 @@
     "Channel 429 policies must be valid JSON": "Chính sách 429 kênh phải là JSON hợp lệ",
     "Video Access": "Truy cập video",
     "Video Parsing": "Phân tích video",
-    "Only channels with video parsing enabled serve requests that carry a video payload": "Chỉ kênh bật phân tích video mới nhận yêu cầu có nội dung video"
+    "Only channels with video parsing enabled serve requests that carry a video payload": "Chỉ kênh bật phân tích video mới nhận yêu cầu có nội dung video",
+    "Token Query": "Tra cứu token",
+    "Enter an API key to review the calls it made and the quota it consumed.": "Nhập khóa API để xem các lần gọi và hạn mức đã dùng",
+    "Query failed": "Tra cứu thất bại",
+    "Total calls": "Tổng số lần gọi",
+    "Total quota": "Tổng hạn mức",
+    "This token has no call records yet.": "Token này chưa có bản ghi gọi nào",
+    "Showing the 50 most recent calls.": "Chỉ hiển thị 50 lần gọi gần nhất",
+    "Prompt tokens": "Token đầu vào",
+    "Completion tokens": "Token đầu ra"
   }
 }

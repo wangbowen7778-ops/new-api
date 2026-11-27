@@ -5248,7 +5248,7 @@
     "Quality {{quality}}": "品質 {{quality}}",
     "Quantity": "數量",
     "QuantumNous": "QuantumNous",
-    "Query": "Query",
+    "Query": "查詢",
     "Query Balance": "查詢餘額",
     "Query Param": "請求參數",
     "Querying...": "正在查詢...",
@@ -7928,6 +7928,15 @@
     "New API · AI Gateway": "New API · AI 网关",
     "Video Access": "視頻接入",
     "Video Parsing": "視頻解析",
-    "Only channels with video parsing enabled serve requests that carry a video payload": "只有開啟視頻解析的渠道才會接收帶視頻內容的請求"
+    "Only channels with video parsing enabled serve requests that carry a video payload": "只有開啟視頻解析的渠道才會接收帶視頻內容的請求",
+    "Token Query": "令牌查詢",
+    "Enter an API key to review the calls it made and the quota it consumed.": "輸入 API 令牌，查看它發起的調用明細與消耗額度",
+    "Query failed": "查詢失敗",
+    "Total calls": "總調用次數",
+    "Total quota": "總消耗額度",
+    "This token has no call records yet.": "該令牌還沒有調用記錄",
+    "Showing the 50 most recent calls.": "僅顯示最近 50 條調用記錄",
+    "Prompt tokens": "輸入 Token",
+    "Completion tokens": "輸出 Token"
   }
 }

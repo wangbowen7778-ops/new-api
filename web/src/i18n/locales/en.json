@@ -7820,6 +7820,15 @@
     "Channel 429 policies must be valid JSON": "Channel 429 policies must be valid JSON",
     "Video Access": "Video Access",
     "Video Parsing": "Video Parsing",
-    "Only channels with video parsing enabled serve requests that carry a video payload": "Only channels with video parsing enabled serve requests that carry a video payload"
+    "Only channels with video parsing enabled serve requests that carry a video payload": "Only channels with video parsing enabled serve requests that carry a video payload",
+    "Token Query": "Token Query",
+    "Enter an API key to review the calls it made and the quota it consumed.": "Enter an API key to review the calls it made and the quota it consumed.",
+    "Query failed": "Query failed",
+    "Total calls": "Total calls",
+    "Total quota": "Total quota",
+    "This token has no call records yet.": "This token has no call records yet.",
+    "Showing the 50 most recent calls.": "Showing the 50 most recent calls.",
+    "Prompt tokens": "Prompt tokens",
+    "Completion tokens": "Completion tokens"
   }
 }

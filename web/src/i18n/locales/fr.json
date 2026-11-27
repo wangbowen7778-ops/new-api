@@ -5248,7 +5248,7 @@
     "Quality {{quality}}": "Qualité {{quality}}",
     "Quantity": "Quantité",
     "QuantumNous": "QuantumNous",
-    "Query": "Query",
+    "Query": "Rechercher",
     "Query Balance": "Solde des requêtes",
     "Query Param": "Paramètre de requête",
     "Querying...": "Recherche en cours...",
@@ -7820,6 +7820,15 @@
     "Channel 429 policies must be valid JSON": "Les politiques 429 des canaux doivent être un JSON valide",
     "Video Access": "Accès vidéo",
     "Video Parsing": "Analyse vidéo",
-    "Only channels with video parsing enabled serve requests that carry a video payload": "Seuls les canaux avec analyse vidéo activée reçoivent les requêtes contenant une vidéo"
+    "Only channels with video parsing enabled serve requests that carry a video payload": "Seuls les canaux avec analyse vidéo activée reçoivent les requêtes contenant une vidéo",
+    "Token Query": "Recherche de jeton",
+    "Enter an API key to review the calls it made and the quota it consumed.": "Saisissez une clé API pour consulter ses appels et le quota consommé.",
+    "Query failed": "Échec de la recherche",
+    "Total calls": "Appels totaux",
+    "Total quota": "Quota total",
+    "This token has no call records yet.": "Ce jeton n'a encore aucun appel.",
+    "Showing the 50 most recent calls.": "Affichage des 50 appels les plus récents.",
+    "Prompt tokens": "Jetons d'entrée",
+    "Completion tokens": "Jetons de sortie"
   }
 }

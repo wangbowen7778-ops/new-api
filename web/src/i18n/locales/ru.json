@@ -5248,7 +5248,7 @@
     "Quality {{quality}}": "Качество {{quality}}",
     "Quantity": "Количество",
     "QuantumNous": "QuantumNous",
-    "Query": "Query",
+    "Query": "Найти",
     "Query Balance": "Баланс запросов",
     "Query Param": "Параметр запроса",
     "Querying...": "Выполняется запрос...",
@@ -7820,6 +7820,15 @@
     "Channel 429 policies must be valid JSON": "Политики 429 каналов должны быть корректным JSON",
     "Video Access": "Доступ к видео",
     "Video Parsing": "Разбор видео",
-    "Only channels with video parsing enabled serve requests that carry a video payload": "Запросы с видео обслуживают только каналы с включённым разбором видео"
+    "Only channels with video parsing enabled serve requests that carry a video payload": "Запросы с видео обслуживают только каналы с включённым разбором видео",
+    "Token Query": "Поиск токена",
+    "Enter an API key to review the calls it made and the quota it consumed.": "Введите ключ API, чтобы увидеть его вызовы и израсходованную квоту",
+    "Query failed": "Не удалось найти",
+    "Total calls": "Всего вызовов",
+    "Total quota": "Всего квоты",
+    "This token has no call records yet.": "У этого токена пока нет вызовов",
+    "Showing the 50 most recent calls.": "Показаны 50 последних вызовов",
+    "Prompt tokens": "Входные токены",
+    "Completion tokens": "Выходные токены"
   }
 }
