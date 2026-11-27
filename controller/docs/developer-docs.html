@@ -43,8 +43,8 @@
   <p class="sub">本站同时支持 OpenAI 兼容接入与 TD 公共协议接入，二者任选其一即可 · 更新于 2026-11-13</p>
 
   <div class="card">
-    <b>快速开始</b>：SDK 的 Base URL 填 <code>http://39.107.108.35:3000/v1</code>；
-    直接调用则对 <code>http://39.107.108.35:3000</code> 发请求。
+    <b>快速开始</b>：SDK 的 Base URL 填 <code>https://www.shwll.cn/v1</code>；
+    直接调用则对 <code>https://www.shwll.cn</code> 发请求。
     鉴权统一 <code>Authorization: Bearer sk-…</code>（平台令牌）。
     两种协议共用 <code>/v1</code>：<b>不带 TD 协议头</b>的媒体请求按 OpenAI 处理；
     携带 <code>X-TD-Contract</code> 的按 TD 协议处理。
@@ -75,7 +75,7 @@
   <table>
     <tr><th>对比项</th><th>OpenAI 兼容接口</th><th>TD 公共协议</th></tr>
     <tr><td>适合场景</td><td>支持 OpenAI 媒体接口的 SDK、应用和 HTTP 客户端</td><td>直接使用 TD 参数、模型能力目录与统一任务管理的应用</td></tr>
-    <tr><td>SDK Base URL</td><td><code>http://39.107.108.35:3000/v1</code></td><td><code>http://39.107.108.35:3000/v1</code></td></tr>
+    <tr><td>SDK Base URL</td><td><code>https://www.shwll.cn/v1</code></td><td><code>https://www.shwll.cn/v1</code></td></tr>
     <tr><td>鉴权</td><td colspan="2"><code>Authorization: Bearer &lt;API_KEY&gt;</code></td></tr>
     <tr><td>协议请求头</td><td>不携带 <code>X-TD-Contract</code></td><td>按模态携带，视频为 <code>X-TD-Contract: td.video.v1</code></td></tr>
     <tr><td>模型目录</td><td><code>GET /models</code></td><td><code>GET /catalog/models</code>（也保留 <code>GET /models</code>）</td></tr>
@@ -105,7 +105,7 @@
 
   <h2 id="openai">3. 方式一 · OpenAI 兼容接入</h2>
   <p>已在用支持 OpenAI 媒体接口的 SDK 或应用时选这种方式。<b>不携带 <code>X-TD-Contract</code></b>。</p>
-  <pre><code>export BASE_URL='http://39.107.108.35:3000'
+  <pre><code>export BASE_URL='https://www.shwll.cn'
 export OPENAI_BASE_URL="$BASE_URL/v1"
 export API_KEY='替换为你的平台令牌'
 
@@ -145,7 +145,7 @@ curl --fail-with-body --location "$OPENAI_BASE_URL/videos/$VIDEO_ID/content" \
     <li><b>生成模式与素材</b>：确认是否支持你需要的模式，以及素材格式与数量限制</li>
     <li><b>必填参数与结果方式</b>：使用该模型自己的参数和示例，确认是直接返回结果还是返回任务 ID</li>
   </ol>
-  <pre><code>export BASE_URL='http://39.107.108.35:3000'
+  <pre><code>export BASE_URL='https://www.shwll.cn'
 export API_KEY='替换为你的平台令牌'
 
 # 查询当前令牌实际可用的模型目录
@@ -674,7 +674,7 @@ curl --fail-with-body "$BASE_URL/v1/tasks/$TASK_ID/artifacts" -H "Authorization:
   <ul>
     <li><b>Idempotency-Key</b>：每次新建任务用新的 UUID；同一 key 重复请求不会重复建单，超时重试时复用它</li>
     <li><b>共享车重试</b>：网络异常先查询原任务；重试必须用相同的 UUID 与参数，不要换 ID 重投</li>
-    <li><b>SDK Base URL</b>：填完整 <code>http://39.107.108.35:3000/v1</code>；自动追加 /v1 的渠道配置只填域名</li>
+    <li><b>SDK Base URL</b>：填完整 <code>https://www.shwll.cn/v1</code>；自动追加 /v1 的渠道配置只填域名</li>
     <li><b>素材过期</b>：签名直链约 15 分钟有效，下载一律走本站 <code>/content</code> 接口</li>
     <li><b>素材绑定</b>：共享车素材只能在同一渠道使用；本站已做渠道绑定校验，跨渠道引用直接报 <code>material_channel_mismatch</code></li>
     <li><b>协议切换</b>：复用原请求键切换协议可能返回幂等冲突，先查询原任务</li>
