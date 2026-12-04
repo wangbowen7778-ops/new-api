@@ -22,6 +22,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { AnimateInView } from '@/components/animate-in-view'
 import { api } from '@/lib/api'
 
 import {
@@ -218,7 +219,7 @@ export function PricingPreview() {
   return (
     <section className='px-5 py-20 sm:px-8 lg:px-10 lg:py-28'>
       <div className='mx-auto grid max-w-7xl gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:items-center lg:gap-20'>
-        <div>
+        <AnimateInView animation='fade-right' once={false}>
           <p className='landing-section-kicker text-left'>{t('Live model directory')}</p>
           <h2 className='mt-4 text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-5xl'>
             {t('Choose the right model without rebuilding your integration.')}
@@ -237,9 +238,10 @@ export function PricingPreview() {
               strokeWidth={2}
             />
           </Link>
-        </div>
+        </AnimateInView>
 
-        <div className='overflow-hidden rounded-[1.75rem] border border-[#101828]/8 bg-white shadow-[0_24px_70px_rgba(16,24,40,0.08)]'>
+        <AnimateInView animation='fade-left' delay={110} once={false}>
+          <div className='overflow-hidden rounded-[1.75rem] border border-[#101828]/8 bg-white shadow-[0_24px_70px_rgba(16,24,40,0.08)]'>
           <div className='flex items-center justify-between gap-4 border-b border-[#101828]/8 px-5 py-5 sm:px-7'>
             <div>
               <p className='text-sm font-semibold text-[#101828]'>
@@ -255,7 +257,7 @@ export function PricingPreview() {
           </div>
 
           <div className='min-h-64 p-4 sm:p-6'>
-            {featuredWithPrice.length > 0 ? (
+            {featuredWithPrice.length > 0 && (
               <div className='flex h-full flex-col justify-center gap-5'>
                 {featuredWithPrice.map((item, index) => {
                   const sitePrice = item.sitePrice ?? 0
@@ -319,7 +321,8 @@ export function PricingPreview() {
                   {t('Real-time prices from the pricing settings.')}
                 </p>
               </div>
-            ) : models.length > 0 ? (
+            )}
+            {featuredWithPrice.length === 0 && models.length > 0 && (
               <div className='grid gap-2 sm:grid-cols-2'>
                 {models.map((model) => (
                 <div
@@ -366,7 +369,8 @@ export function PricingPreview() {
                 </div>
                 ))}
               </div>
-            ) : (
+            )}
+            {featuredWithPrice.length === 0 && models.length === 0 && (
               <div className='flex flex-col items-center justify-center gap-3 px-6 py-12 text-center'>
                 <span className='landing-catalog-mark'>AI</span>
                 <p className='max-w-sm text-sm leading-6 text-[#667085]'>
@@ -377,7 +381,8 @@ export function PricingPreview() {
               </div>
             )}
           </div>
-        </div>
+          </div>
+        </AnimateInView>
       </div>
     </section>
   )

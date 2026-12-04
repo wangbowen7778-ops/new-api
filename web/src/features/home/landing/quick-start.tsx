@@ -20,6 +20,7 @@ import { Check, Copy } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { AnimateInView } from '@/components/animate-in-view'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { cn } from '@/lib/utils'
 
@@ -197,12 +198,17 @@ function javaSnippet(
   const endpoint = isClaude
     ? `${baseUrl}/v1/messages`
     : `${baseUrl}/v1/${format === 'chat' ? 'chat/completions' : 'responses'}`
-  const payload = isClaude
-    ? { model, max_tokens: 1024, messages: [{ role: 'user', content: 'Hello!' }] }
-    : format === 'chat'
-      ? { model, messages: [{ role: 'user', content: 'Hello!' }] }
-      : { model, input: 'Hello!' }
-  const javaBody = JSON.stringify(payload).replace(/"/g, '\\"')
+  let payload: Record<string, unknown> = { model, input: 'Hello!' }
+  if (isClaude) {
+    payload = {
+      model,
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: 'Hello!' }],
+    }
+  } else if (format === 'chat') {
+    payload = { model, messages: [{ role: 'user', content: 'Hello!' }] }
+  }
+  const javaBody = JSON.stringify(payload).replaceAll('"', '\\"')
 
   const authLines = isClaude
     ? [
@@ -276,38 +282,43 @@ export function QuickStart() {
   return (
     <section className='px-5 py-20 sm:px-8 lg:px-10 lg:py-28'>
       <div className='mx-auto max-w-7xl'>
-        <p className='landing-section-kicker text-center'>{t('Quick Start')}</p>
-        <h2 className='landing-section-title mt-4 text-center'>
-          {t('Three lines of code to call every model.')}
-        </h2>
+        <AnimateInView once={false}>
+          <p className='landing-section-kicker text-center'>{t('Quick Start')}</p>
+          <h2 className='landing-section-title mt-4 text-center'>
+            {t('Three lines of code to call every model.')}
+          </h2>
+        </AnimateInView>
 
         <div className='mx-auto mt-12 max-w-3xl'>
           {/* Base URL */}
-          <div className='overflow-hidden rounded-2xl border border-[#101828]/8 bg-white shadow-[0_16px_48px_rgba(16,24,40,0.06)]'>
-            <div className='flex items-center justify-between px-5 py-3.5'>
-              <span className='text-xs font-semibold text-[#667085]'>
-                {t('Base URL')}
-              </span>
-              <button
-                aria-label={t('Copy')}
-                className='text-[#98a2b3] transition-colors hover:text-[#344054]'
-                onClick={() => void handleCopy('base-url', baseUrl)}
-                type='button'
-              >
-                {copied === 'base-url' ? (
-                  <Check aria-hidden className='size-4 text-emerald-500' />
-                ) : (
-                  <Copy aria-hidden className='size-4' />
-                )}
-              </button>
+          <AnimateInView delay={80} once={false}>
+            <div className='overflow-hidden rounded-2xl border border-[#101828]/8 bg-white shadow-[0_16px_48px_rgba(16,24,40,0.06)]'>
+              <div className='flex items-center justify-between px-5 py-3.5'>
+                <span className='text-xs font-semibold text-[#667085]'>
+                  {t('Base URL')}
+                </span>
+                <button
+                  aria-label={t('Copy')}
+                  className='text-[#98a2b3] transition-colors hover:text-[#344054]'
+                  onClick={() => void handleCopy('base-url', baseUrl)}
+                  type='button'
+                >
+                  {copied === 'base-url' ? (
+                    <Check aria-hidden className='size-4 text-emerald-500' />
+                  ) : (
+                    <Copy aria-hidden className='size-4' />
+                  )}
+                </button>
+              </div>
+              <code className='block border-t border-[#101828]/6 bg-[#f8fafc] px-5 py-3.5 font-mono text-sm break-all text-[#7c3aed]'>
+                {baseUrl}
+              </code>
             </div>
-            <code className='block border-t border-[#101828]/6 bg-[#f8fafc] px-5 py-3.5 font-mono text-sm break-all text-[#7c3aed]'>
-              {baseUrl}
-            </code>
-          </div>
+          </AnimateInView>
 
           {/* macOS-style code window */}
-          <div className='mt-4 overflow-hidden rounded-2xl border border-[#101828]/8 bg-white shadow-[0_16px_48px_rgba(16,24,40,0.08)]'>
+          <AnimateInView animation='scale-in' delay={150} once={false}>
+            <div className='mt-4 overflow-hidden rounded-2xl border border-[#101828]/8 bg-white shadow-[0_16px_48px_rgba(16,24,40,0.08)]'>
             {/* Window chrome */}
             <div className='flex items-center gap-3 border-b border-[#101828]/6 bg-[#f6f8fb] px-4 py-3'>
               <span aria-hidden className='size-3 rounded-full bg-[#ff5f57]' />
@@ -389,8 +400,8 @@ export function QuickStart() {
                 aria-hidden
                 className='shrink-0 border-r border-[#101828]/6 px-3 text-right font-mono text-xs leading-relaxed text-[#98a2b3] select-none'
               >
-                {snippetLines.map((_, index) => (
-                  <div key={index}>{index + 1}</div>
+                {snippetLines.map((line, index) => (
+                  <div key={`line-${index + 1}-${line.length}`}>{index + 1}</div>
                 ))}
               </div>
               <pre className='flex-1 px-4 font-mono text-xs leading-relaxed text-[#344054] md:text-sm'>
@@ -401,7 +412,8 @@ export function QuickStart() {
             <p className='border-t border-[#101828]/6 px-5 py-3 text-xs text-[#98a2b3]'>
               {t('Replace YOUR_KEY with your API key.')}
             </p>
-          </div>
+            </div>
+          </AnimateInView>
         </div>
       </div>
     </section>

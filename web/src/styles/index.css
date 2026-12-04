@@ -290,227 +290,120 @@ For commercial licensing, please contact support@quantumnous.com
   transform: translateY(-1px);
 }
 
-/* ── Hero data-flow canvas (open stage, no card chrome) ── */
-.landing-flow-canvas {
-  width: 100%;
+/* ── Dual-track model & ecosystem marquee ── */
+.landing-marquee-track {
+  animation: landing-marquee 36s linear infinite;
+  will-change: transform;
 }
 
-.landing-flow-stage {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+.landing-marquee-track-reverse {
+  animation-name: landing-marquee-reverse;
 }
 
-.landing-flow-column {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.7rem;
+.landing-marquee-mask:hover .landing-marquee-track {
+  animation-play-state: paused;
 }
 
-.landing-flow-label {
-  margin-bottom: 0.35rem;
-  color: #98a2b3;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.landing-flow-node {
-  display: flex;
-  min-height: 2.9rem;
-  align-items: center;
-  gap: 0.6rem;
-  border: 1px solid rgb(16 24 40 / 0.07);
-  border-radius: 9999px;
-  background: #fff;
-  padding: 0.5rem 1.1rem 0.5rem 0.55rem;
-  color: #344054;
-  font-size: 0.8rem;
-  font-weight: 600;
-  box-shadow: 0 8px 22px rgb(16 24 40 / 0.07);
-  transition:
-    transform 200ms ease,
-    box-shadow 200ms ease,
-    border-color 200ms ease;
-}
-
-.landing-flow-node:hover {
-  transform: translateY(-2px);
-  border-color: rgb(124 58 237 / 0.25);
-  box-shadow: 0 14px 30px rgb(124 58 237 / 0.14);
-}
-
-.landing-flow-node-icon {
-  display: flex;
-  width: 1.9rem;
-  height: 1.9rem;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  background: #f3eefe;
-  color: #7c3aed;
-}
-
-.landing-flow-node-icon svg {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.landing-flow-node-icon-output {
-  background: #ecfdf3;
-  color: #067647;
-}
-
-.landing-flow-center {
-  position: relative;
-  display: flex;
-  min-height: 17rem;
-  align-items: center;
-  justify-content: center;
-}
-
-.landing-flow-lines {
-  position: absolute;
-  inset: 0 1rem;
-  width: calc(100% - 2rem);
-  height: 100%;
-  overflow: visible;
-}
-
-.landing-flow-glowline {
-  fill: none;
-  stroke-width: 7;
-  opacity: 0.08;
-}
-
-.landing-flow-line {
-  fill: none;
-  stroke-width: 1.5;
-  stroke-dasharray: 3 10;
-  stroke-linecap: round;
-  animation: landing-flow-dash 3.6s linear infinite;
-  opacity: 0.4;
-}
-
-@keyframes landing-flow-dash {
+@keyframes landing-marquee-reverse {
+  from {
+    transform: translateX(-50%);
+  }
   to {
-    stroke-dashoffset: -65;
+    transform: translateX(0);
   }
 }
 
-.landing-flow-particle {
-  opacity: 0.75;
+.landing-marquee-icon {
+  filter: grayscale(100%);
+  opacity: 0.72;
+  transition:
+    filter 280ms ease,
+    opacity 280ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.landing-flow-hub {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  width: 6.5rem;
-  height: 6.5rem;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgb(124 58 237 / 0.22);
-  border-radius: 9999px;
-  background:
-    radial-gradient(circle at 35% 28%, #fff, transparent 52%),
-    #f3eefe;
-  box-shadow: 0 18px 36px rgb(124 58 237 / 0.18);
+.landing-marquee-item {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.landing-flow-hub::before {
-  content: '';
-  position: absolute;
-  inset: -9px;
-  border: 1px solid rgb(124 58 237 / 0.16);
-  border-radius: 9999px;
-  animation: landing-hub-pulse 3.2s ease-in-out infinite;
+.landing-marquee-item:hover {
+  transform: translateY(-2px);
 }
 
-@keyframes landing-hub-pulse {
-  0%,
-  100% {
-    opacity: 0.4;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.05);
-  }
+.landing-marquee-item:hover .landing-marquee-icon {
+  filter: grayscale(0%);
+  opacity: 1;
+  transform: scale(1.08);
 }
 
-.landing-flow-hub svg {
-  width: 1.7rem;
-  height: 1.7rem;
-  color: #7c3aed;
+.landing-marquee-item:hover span:last-child {
+  color: #101828;
 }
 
-.landing-flow-hub-caption {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin-top: 1.1rem;
-  color: #667085;
-  font-size: 0.8rem;
-  font-weight: 600;
+/* ── Landing top scroll progress bar ── */
+.landing-scroll-progress {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 60;
+  height: 2px;
+  pointer-events: none;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #7c3aed 0%, #a855f7 52%, #6366f1 100%);
+  box-shadow: 0 0 12px rgb(124 58 237 / 0.45);
+  transition: transform 90ms linear;
 }
 
-.landing-flow-hub-caption i {
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 9999px;
-  background: #12b76a;
-  box-shadow: 0 0 0 4px rgb(18 183 106 / 0.12);
+/* ── Silky bidirectional scroll-reveal transitions ── */
+.landing-reveal {
+  opacity: 0;
+  filter: blur(5px);
+  will-change: transform, opacity, filter;
+  transition:
+    opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.7s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (max-width: 1023px) {
-  .landing-flow-node {
-    min-height: 2.4rem;
-    gap: 0.45rem;
-    padding: 0.4rem 0.85rem 0.4rem 0.45rem;
-    font-size: 0.68rem;
-  }
-  .landing-flow-node-icon {
-    width: 1.5rem;
-    height: 1.5rem;
-  }
-  .landing-flow-node-icon svg {
-    width: 0.85rem;
-    height: 0.85rem;
-  }
-  .landing-flow-center {
-    min-height: 17rem;
-  }
-  .landing-flow-hub {
-    width: 5rem;
-    height: 5rem;
-  }
-  .landing-flow-label {
-    display: none;
-  }
+.landing-reveal-fade-up {
+  transform: translate3d(0, 32px, 0) scale(0.985);
 }
 
-@media (max-width: 640px) {
-  .landing-flow-node {
-    padding: 0.3rem 0.6rem 0.3rem 0.3rem;
-    font-size: 0.58rem;
-  }
-  .landing-flow-center {
-    min-height: 13rem;
-  }
+.landing-reveal-fade-in {
+  transform: translate3d(0, 12px, 0);
+}
+
+.landing-reveal-scale-in {
+  transform: translate3d(0, 20px, 0) scale(0.94);
+}
+
+.landing-reveal-fade-left {
+  transform: translate3d(32px, 0, 0) scale(0.985);
+}
+
+.landing-reveal-fade-right {
+  transform: translate3d(-32px, 0, 0) scale(0.985);
+}
+
+.landing-reveal[data-in-view='true'] {
+  opacity: 1;
+  filter: blur(0);
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-flow-line,
-  .landing-flow-hub::before {
+  .landing-marquee-track,
+  .landing-marquee-track-reverse {
     animation: none;
   }
-  .landing-flow-particle {
+  .landing-reveal {
+    opacity: 1 !important;
+    filter: none !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .landing-scroll-progress {
     display: none;
   }
 }

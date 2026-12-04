@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useRef, useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -31,53 +31,53 @@ interface AnimateInViewProps {
 }
 
 export function AnimateInView(props: AnimateInViewProps) {
-  const {
-    as: Tag = 'div',
-    delay = 0,
-    threshold = 0.15,
-    animation = 'fade-up',
-    once = true,
-  } = props
+  const Tag = props.as ?? 'div'
+  const delay = props.delay ?? 0
+  const threshold = props.threshold ?? 0.12
+  const animation = props.animation ?? 'fade-up'
+  const once = props.once ?? true
 
   const ref = useRef<HTMLDivElement>(null)
+  const [inView, setInView] = useState(false)
 
   useEffect(() => {
     const el = ref.current
     if (!el) return
 
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (mq.matches) {
-      el.classList.remove('opacity-0')
-      el.classList.add(`landing-animate-${animation}`)
+    if (mq.matches || typeof IntersectionObserver === 'undefined') {
+      setInView(true)
       return
     }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          el.classList.remove('opacity-0')
-          el.classList.add(`landing-animate-${animation}`)
+          setInView(true)
           if (once) observer.unobserve(el)
         } else if (!once) {
-          el.classList.add('opacity-0')
-          el.classList.remove(`landing-animate-${animation}`)
+          setInView(false)
         }
       },
-      { threshold, rootMargin: '0px 0px -40px 0px' }
+      { threshold, rootMargin: '0px 0px -36px 0px' }
     )
 
     observer.observe(el)
     return () => observer.disconnect()
-  }, [threshold, once, animation])
+  }, [threshold, once])
 
   return (
     <Tag
-      ref={ref as never}
       className={cn(
-        'opacity-0 will-change-[transform,opacity]',
+        'landing-reveal',
+        `landing-reveal-${animation}`,
         props.className
       )}
-      style={{ animationDelay: delay ? `${delay}ms` : undefined }}
+      data-in-view={inView ? 'true' : 'false'}
+      ref={ref as never}
+      style={{
+        transitionDelay: inView && delay ? `${delay}ms` : '0ms',
+      }}
     >
       {props.children}
     </Tag>

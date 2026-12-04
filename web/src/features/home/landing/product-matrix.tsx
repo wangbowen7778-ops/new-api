@@ -71,21 +71,25 @@ function PixelArt(props: { dark: boolean }) {
       aria-hidden
       className='pointer-events-none absolute right-6 bottom-6 grid grid-cols-3 gap-1.5'
     >
-      {pattern.map((cell, index) => (
-        <span
-          className={cn(
-            'size-6 rounded-md transition-transform duration-300',
-            cell === 1
-              ? props.dark
-                ? 'bg-white/12'
-                : 'bg-[#7c3aed]/12'
-              : props.dark
-                ? 'bg-white/4'
-                : 'bg-[#7c3aed]/4'
-          )}
-          key={index}
-        />
-      ))}
+      {pattern.map((cell, index) => {
+        let toneClass = 'bg-[#7c3aed]/4'
+        if (cell === 1 && props.dark) {
+          toneClass = 'bg-white/12'
+        } else if (cell === 1) {
+          toneClass = 'bg-[#7c3aed]/12'
+        } else if (props.dark) {
+          toneClass = 'bg-white/4'
+        }
+        return (
+          <span
+            className={cn(
+              'size-6 rounded-md transition-transform duration-300',
+              toneClass
+            )}
+            key={`pixel-${Math.floor(index / 3)}-${index % 3}`}
+          />
+        )
+      })}
     </div>
   )
 }
@@ -96,7 +100,7 @@ export function ProductMatrix(props: { ctaTo: '/dashboard' | '/sign-up' }) {
   return (
     <section className='px-5 py-20 sm:px-8 lg:px-10 lg:py-28'>
       <div className='mx-auto max-w-7xl'>
-        <AnimateInView>
+        <AnimateInView once={false}>
           <div className='mx-auto max-w-3xl text-center'>
             <p className='landing-section-kicker'>{t('Product matrix')}</p>
             <h2 className='landing-section-title'>
@@ -112,7 +116,12 @@ export function ProductMatrix(props: { ctaTo: '/dashboard' | '/sign-up' }) {
 
         <div className='mt-12 grid gap-5 md:grid-cols-2'>
           {CARDS.map((card, index) => (
-            <AnimateInView delay={(index % 2) * 100} key={card.title}>
+            <AnimateInView
+              animation={index % 2 === 0 ? 'fade-right' : 'fade-left'}
+              delay={(index % 2) * 110}
+              key={card.title}
+              once={false}
+            >
               <article
                 className={cn(
                   'relative flex h-full min-h-64 flex-col overflow-hidden rounded-[1.75rem] p-8 transition-transform duration-300 hover:-translate-y-1 sm:p-10',

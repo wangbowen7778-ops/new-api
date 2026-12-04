@@ -20,6 +20,8 @@ import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 
+import { AnimateInView } from '@/components/animate-in-view'
+
 interface FaqItem {
   question: string
   answer: string
@@ -59,29 +61,34 @@ export function Faq() {
   return (
     <section className='px-5 py-20 sm:px-8 lg:px-10 lg:py-28'>
       <div className='mx-auto max-w-4xl'>
-        <p className='landing-section-kicker'>{t('Questions')}</p>
-        <h2 className='landing-section-title text-center'>
-          {t('FAQ')}
-        </h2>
+        <AnimateInView once={false}>
+          <div className='text-center'>
+            <p className='landing-section-kicker'>{t('Questions')}</p>
+            <h2 className='landing-section-title text-center'>
+              {t('FAQ')}
+            </h2>
+          </div>
+        </AnimateInView>
         <div className='mt-10 flex flex-col gap-3'>
-          {items.map((item) => (
-            <details
-              className='group rounded-2xl border border-[#101828]/8 bg-white/80 px-5 py-5 shadow-[0_12px_40px_rgba(16,24,40,0.04)]'
-              key={item.question}
-            >
-              <summary className='flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[#101828] md:text-base [&::-webkit-details-marker]:hidden'>
-                {item.question}
-                <HugeiconsIcon
-                  aria-hidden
-                  className='size-4 shrink-0 text-[#6e6e73] transition-transform duration-300 group-open:rotate-180'
-                  icon={ArrowDown01Icon}
-                  strokeWidth={2}
-                />
-              </summary>
-              <p className='mt-3 text-sm leading-7 text-[#667085]'>
-                {item.answer}
-              </p>
-            </details>
+          {items.map((item, index) => (
+            <AnimateInView delay={index * 70} key={item.question} once={false}>
+              <details
+                className='group rounded-2xl border border-[#101828]/8 bg-white/80 px-5 py-5 shadow-[0_12px_40px_rgba(16,24,40,0.04)] transition-all duration-300 hover:border-[#7c3aed]/20 hover:shadow-[0_18px_48px_rgba(16,24,40,0.07)]'
+              >
+                <summary className='flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[#101828] md:text-base [&::-webkit-details-marker]:hidden'>
+                  {item.question}
+                  <HugeiconsIcon
+                    aria-hidden
+                    className='size-4 shrink-0 text-[#6e6e73] transition-transform duration-300 group-open:rotate-180'
+                    icon={ArrowDown01Icon}
+                    strokeWidth={2}
+                  />
+                </summary>
+                <p className='mt-3 text-sm leading-7 text-[#667085]'>
+                  {item.answer}
+                </p>
+              </details>
+            </AnimateInView>
           ))}
         </div>
       </div>

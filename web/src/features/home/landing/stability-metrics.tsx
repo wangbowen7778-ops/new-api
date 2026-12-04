@@ -41,7 +41,7 @@ export function StabilityMetrics() {
   return (
     <section className='px-5 py-20 sm:px-8 lg:px-10 lg:py-28'>
       <div className='mx-auto max-w-7xl'>
-        <AnimateInView>
+        <AnimateInView once={false}>
           <div className='mx-auto max-w-3xl text-center'>
             <p className='landing-section-kicker'>{t('Reliability')}</p>
             <h2 className='landing-section-title'>
@@ -56,7 +56,7 @@ export function StabilityMetrics() {
         </AnimateInView>
 
         <div className='mt-12 grid gap-4 md:grid-cols-3'>
-          <AnimateInView delay={0}>
+          <AnimateInView delay={0} once={false}>
             <div className='landing-metric-card flex h-full flex-col items-center justify-center text-center'>
               <div className='relative'>
                 <svg
@@ -119,7 +119,7 @@ export function StabilityMetrics() {
             </div>
           </AnimateInView>
 
-          <AnimateInView delay={100}>
+          <AnimateInView delay={110} once={false}>
             <div className='landing-metric-card flex h-full flex-col justify-between'>
               <div>
                 <p className='text-sm font-semibold text-[#101828]'>
@@ -131,7 +131,7 @@ export function StabilityMetrics() {
                 {LATENCY_BARS.map((value, index) => (
                   <div
                     className='landing-metric-bar flex-1 rounded-t-md bg-gradient-to-t from-[#7c3aed]/35 to-[#7c3aed]'
-                    key={index}
+                    key={`day-${index + 1}-${value}`}
                     style={{
                       height: `${(value / 240) * 100}%`,
                       animationDelay: `${index * 70}ms`,
@@ -146,7 +146,7 @@ export function StabilityMetrics() {
             </div>
           </AnimateInView>
 
-          <AnimateInView delay={200}>
+          <AnimateInView delay={220} once={false}>
             <div className='landing-metric-card flex h-full flex-col items-center justify-center text-center'>
               <span className='landing-font-instrument text-5xl tracking-tight text-[#101828]'>
                 <CountUp decimals={2} suffix='%' value={99.98} />

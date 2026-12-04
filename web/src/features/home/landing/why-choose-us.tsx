@@ -63,7 +63,7 @@ export function WhyChooseUs() {
   return (
     <section className='px-5 py-20 sm:px-8 lg:px-10 lg:py-28'>
       <div className='mx-auto max-w-7xl'>
-        <AnimateInView>
+        <AnimateInView once={false}>
           <h2 className='landing-section-title text-center'>
             {t('Why choose us')}
           </h2>
@@ -71,7 +71,7 @@ export function WhyChooseUs() {
 
         <div className='mt-12 grid gap-5 lg:grid-cols-2'>
           {/* Dark stat panel */}
-          <AnimateInView>
+          <AnimateInView animation='fade-right' once={false}>
             <div className='relative flex h-full flex-col justify-between gap-8 overflow-hidden rounded-[1.75rem] bg-[#26224a] p-8 text-white shadow-[0_24px_70px_rgba(38,34,74,0.35)] sm:p-10'>
               {/* Decorative corner mosaic */}
               <div
@@ -81,7 +81,7 @@ export function WhyChooseUs() {
                 {[1, 0, 1, 0, 1, 1, 1, 0, 0].map((cell, index) => (
                   <span
                     className={`size-5 rounded-md ${cell === 1 ? 'bg-white/10' : 'bg-white/4'}`}
-                    key={index}
+                    key={`mosaic-${Math.floor(index / 3)}-${index % 3}`}
                   />
                 ))}
               </div>
@@ -104,7 +104,12 @@ export function WhyChooseUs() {
           {/* Light reason rows */}
           <div className='flex flex-col gap-5'>
             {RIGHT_POINTS.map((point, index) => (
-              <AnimateInView delay={index * 90} key={point.title}>
+              <AnimateInView
+                animation='fade-left'
+                delay={index * 100}
+                key={point.title}
+                once={false}
+              >
                 <div className='h-full rounded-[1.75rem] border border-[#101828]/8 bg-white/80 p-8 shadow-[0_16px_48px_rgba(16,24,40,0.05)] sm:p-9'>
                   <h3 className='text-xl font-semibold tracking-tight text-[#101828]'>
                     {t(point.title)}
