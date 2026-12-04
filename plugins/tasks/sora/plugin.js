@@ -183,11 +183,11 @@ export function parseSubmitResponse(ctx, resp) {
 export function extractUsage(ctx) {
   if (ctx.action === "remix") return {};
   const req = ctx.requestBody || {};
+  // 时长只取客户端声明值，不按模型名推断：自动时长（-1）由需要它的插件
+  // 自行换算成预扣秒数，本协议无法确定时沿用 sora 的 4 秒默认，最终结算
+  // 以上游返回的 usage 为准。
   let seconds = Number(req.seconds || req.duration || 4);
-  if (!Number.isFinite(seconds) || (seconds <= 0 && seconds !== -1)) seconds = 4;
-  // -1 为自动时长：上游按模型默认档生成，计费快照按各模型默认时长预估
-  // （wan3.0-video-prime 默认 10 秒，wan3.0-video 默认 5 秒）。
-  if (seconds === -1) seconds = String(req.model || "").indexOf("prime") >= 0 ? 10 : 5;
+  if (!Number.isFinite(seconds) || seconds <= 0) seconds = 4;
   // 预扣费口径：成片（输出）+ 参考视频（输入，本地精确探测）。
   // 拆分写入 usage_facts，供任务日志展示输入/输出的计费构成。
   const outputSeconds = Math.min(seconds, 3600);
