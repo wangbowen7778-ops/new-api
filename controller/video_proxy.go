@@ -518,7 +518,16 @@ func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, cl
 		}
 		if trustedOrigin != nil {
 			if !sameTaskMediaOrigin(trustedOrigin, req.URL) {
-				return fmt.Errorf("%w: redirect outside channel origin", errTaskMediaRequestRejected)
+				// 渠道请求本身享有 trustedOrigin 的信任，但上游常把产物 302
+				// 到对象存储的签名直链（阿里 OSS 等）。跨站目标不再属于该
+				// 渠道：只接受 https 且通过 SSRF／域名校验的目标，渠道凭据
+				// 由下面的跨站分支剥除后再跟随。
+				if req.URL.Scheme != "https" {
+					return fmt.Errorf("%w: cross-origin redirect must use https", errTaskMediaRequestRejected)
+				}
+				if err := validateTaskMediaURL(req.URL.String(), proxy); err != nil {
+					return fmt.Errorf("%w: %v", errTaskMediaRequestRejected, err)
+				}
 			}
 		} else if err := validateTaskMediaURL(req.URL.String(), proxy); err != nil {
 			return fmt.Errorf("%w: %v", errTaskMediaRequestRejected, err)
