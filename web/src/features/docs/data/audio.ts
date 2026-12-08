@@ -26,18 +26,18 @@ export const audioTtsPage: DocPageDef = {
   category: 'audio',
   title: 'Qwen 语音合成 (TTS)',
   subtitle:
-    '使用 qwen-audio-3.1-tts-plus 等千问多模态语音合成模型，支持多语种、自然拟人音色与高质量音频输出。',
+    '使用 qwen-audio-3.1-tts-plus 旗舰语音合成模型，支持精品系统音色、自然语言指令控制（语气/方言）与高采样率输出。',
   badge: 'qwen-audio-3.1-tts-plus',
-  models: ['qwen-audio-3.1-tts-plus', 'qwen3-tts-flash'],
+  models: ['qwen-audio-3.1-tts-plus'],
   sections: [
     {
       id: 'qwen-tts-generation',
-      title: '多模态语音合成接口',
+      title: '千问语音合成接口',
       summary:
-        '通过百炼多模态生成接口同步合成语音，返回音频直链（output.audio.url）或音频数据。注意本站语音路径带有 /tts 前缀。',
+        '通过本站语音合成接口调用 qwen-audio-3.1-tts-plus。注意 3.1 系列必须使用专属系统音色（如 longanlingxin_v3.1、longanhuan_v3.1），不可混用旧版 Cherry 等音色。',
       method: 'POST',
       endpoint: TTS_ENDPOINT,
-      protocolTag: '百炼多模态 TTS',
+      protocolTag: '阿里云百炼 Qwen Audio 3.1',
       headers: [
         {
           name: 'Authorization',
@@ -49,13 +49,18 @@ export const audioTtsPage: DocPageDef = {
           value: 'application/json',
           description: 'JSON 请求体',
         },
+        {
+          name: 'X-DashScope-SSE',
+          value: 'enable',
+          description: '可选，仅在需要流式 SSE 分片返回音频时携带',
+        },
       ],
       scenarios: [
         {
           id: 'qwen-tts-basic',
-          title: '文本转语音 (qwen-audio-3.1-tts-plus)',
+          title: '标准语音合成（非流式）',
           description:
-            '指定待合成文本、音色（voice）与语种（language_type），同步获取合成后的语音文件。',
+            '指定待合成文本与 3.1 专属系统音色，同步返回音频地址或音频数据。',
           badge: '推荐',
           snippets: [
             {
@@ -68,9 +73,10 @@ export const audioTtsPage: DocPageDef = {
     -d '{
     "model": "qwen-audio-3.1-tts-plus",
     "input": {
-        "text": "欢迎使用 ShwllAPI 语音合成服务，让每一段文字都拥有自然生动的声音。",
-        "voice": "Cherry",
-        "language_type": "Chinese"
+        "text": "欢迎使用阿里云百炼语音合成大模型。",
+        "voice": "longanlingxin_v3.1",
+        "format": "wav",
+        "sample_rate": 24000
     }
 }'`,
             },
@@ -88,9 +94,10 @@ headers = {
 payload = {
     "model": "qwen-audio-3.1-tts-plus",
     "input": {
-        "text": "欢迎使用 ShwllAPI 语音合成服务，让每一段文字都拥有自然生动的声音。",
-        "voice": "Cherry",
-        "language_type": "Chinese",
+        "text": "欢迎使用阿里云百炼语音合成大模型。",
+        "voice": "longanlingxin_v3.1",
+        "format": "wav",
+        "sample_rate": 24000,
     },
 }
 
@@ -122,9 +129,10 @@ const resp = await fetch('${TTS_ENDPOINT}', {
   body: JSON.stringify({
     model: 'qwen-audio-3.1-tts-plus',
     input: {
-      text: '欢迎使用 ShwllAPI 语音合成服务，让每一段文字都拥有自然生动的声音。',
-      voice: 'Cherry',
-      language_type: 'Chinese',
+      text: '欢迎使用阿里云百炼语音合成大模型。',
+      voice: 'longanlingxin_v3.1',
+      format: 'wav',
+      sample_rate: 24000,
     },
   }),
 })
@@ -152,9 +160,95 @@ if (audioUrl) {
     }
   },
   "usage": {
-    "characters": 36
+    "characters": 18
   }
 }`,
+        },
+        {
+          id: 'qwen-tts-instruction',
+          title: '指令控制与流式输出（SSE）',
+          description:
+            '通过 input.instruction 用自然语言控制语气、情感或方言；添加请求头 X-DashScope-SSE: enable 可开启流式分片返回。',
+          badge: '指令控制 / SSE',
+          snippets: [
+            {
+              id: 'tts-sse-curl',
+              label: 'cURL',
+              language: 'curl',
+              code: `curl --no-buffer --location '${TTS_ENDPOINT}' \\
+    -H "Authorization: Bearer sk-你的令牌" \\
+    -H 'Content-Type: application/json' \\
+    -H 'X-DashScope-SSE: enable' \\
+    -d '{
+    "model": "qwen-audio-3.1-tts-plus",
+    "input": {
+        "text": "今天的阳光真好，我们一起出去散散步吧。",
+        "voice": "longanhuan_v3.1",
+        "instruction": "请用轻松愉悦、略带笑意的自然语气朗读",
+        "format": "wav",
+        "sample_rate": 24000
+    }
+}'`,
+            },
+            {
+              id: 'tts-sse-python',
+              label: 'Python',
+              language: 'python',
+              code: `import requests
+
+resp = requests.post(
+    "${TTS_ENDPOINT}",
+    headers={
+        "Authorization": "Bearer sk-你的令牌",
+        "Content-Type": "application/json",
+        "X-DashScope-SSE": "enable",
+    },
+    json={
+        "model": "qwen-audio-3.1-tts-plus",
+        "input": {
+            "text": "今天的阳光真好，我们一起出去散散步吧。",
+            "voice": "longanhuan_v3.1",
+            "instruction": "请用轻松愉悦、略带笑意的自然语气朗读",
+            "format": "wav",
+            "sample_rate": 24000,
+        },
+    },
+    stream=True,
+    timeout=60,
+)
+resp.raise_for_status()
+for line in resp.iter_lines(decode_unicode=True):
+    if line:
+        print(line)`,
+            },
+            {
+              id: 'tts-sse-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `const resp = await fetch('${TTS_ENDPOINT}', {
+  method: 'POST',
+  headers: {
+    Authorization: 'Bearer sk-你的令牌',
+    'Content-Type': 'application/json',
+    'X-DashScope-SSE': 'enable',
+  },
+  body: JSON.stringify({
+    model: 'qwen-audio-3.1-tts-plus',
+    input: {
+      text: '今天的阳光真好，我们一起出去散散步吧。',
+      voice: 'longanhuan_v3.1',
+      instruction: '请用轻松愉悦、略带笑意的自然语气朗读',
+      format: 'wav',
+      sample_rate: 24000,
+    },
+  }),
+})
+
+for await (const chunk of resp.body ?? []) {
+  process.stdout.write(new TextDecoder().decode(chunk))
+}`,
+            },
+          ],
         },
       ],
       params: [
@@ -162,35 +256,85 @@ if (audioUrl) {
           name: 'model',
           type: 'string',
           required: true,
-          description: '语音合成模型 ID，例如 qwen-audio-3.1-tts-plus',
+          description: '语音合成模型 ID，固定填写 qwen-audio-3.1-tts-plus',
         },
         {
           name: 'input.text',
           type: 'string',
           required: true,
-          description: '需要转换为语音的文本内容，支持中英混合与标点停顿控制',
+          description:
+            '待合成文本，支持中英文、标点停顿及内联情感标签（如 [excited]、[whispers]、[sighing]）',
         },
         {
           name: 'input.voice',
           type: 'string',
           required: true,
-          defaultValue: 'Cherry',
-          description: '发音人音色名称，如 Cherry、Serena、Ethan、Chelsie 等',
+          description:
+            '3.1 专属系统音色 ID（区分大小写，见下表），或自定义复刻/音色设计 ID',
         },
         {
-          name: 'input.language_type',
+          name: 'input.format',
           type: 'string',
-          defaultValue: 'Chinese',
-          description: '目标语种：Chinese、English、Japanese、Korean、Auto 等',
+          defaultValue: 'wav',
+          description: '输出音频格式：wav、mp3、pcm、opus',
+        },
+        {
+          name: 'input.sample_rate',
+          type: 'integer',
+          defaultValue: '24000',
+          description: '音频采样率（Hz），常用 24000、22050 等',
+        },
+        {
+          name: 'input.instruction',
+          type: 'string',
+          description:
+            '可选自然语言指令，用于控制说话风格、情感、语调或方言（如“请用温和的语气朗读”）',
+        },
+        {
+          name: 'input.rate / volume / pitch',
+          type: 'number',
+          description: '可选语速、音量与音高微调参数',
+        },
+      ],
+      extraTables: [
+        {
+          title: 'qwen-audio-3.1-tts-plus 官方系统音色列表',
+          columns: ['voice 参数值', '音色名称', '性别', '适用场景与特性'],
+          rows: [
+            [
+              'longanlingxin_v3.1',
+              '龙安灵心_v3.1',
+              '女',
+              '温柔细腻，支持 SSML / 指令控制 / 时间戳，适合有声书与情感陪伴',
+            ],
+            [
+              'xunanchuan_v3.1',
+              '许南川',
+              '男',
+              '磁性沉稳，支持 SSML / 指令控制 / 时间戳，适合旁白、故事与角色演绎',
+            ],
+            [
+              'longanhuan_v3.1',
+              '龙安欢_v3.1',
+              '女',
+              '生动活泼，支持 SSML / 指令控制 / 时间戳，适合欢快语调与内容创作',
+            ],
+            [
+              'longanfengyue_v3.1',
+              '龙安风悦_v3.1',
+              '女',
+              '标准普通话、高清晰度，适合专业配音与品牌标杆音色',
+            ],
+          ],
         },
       ],
       callouts: [
         {
-          tone: 'info',
-          title: '音频下载与有效期提醒',
+          tone: 'warning',
+          title: '常见报错排查提示',
           items: [
-            '返回的 output.audio.url 为带签名的临时链接（可查看 expires_at 字段），建议立即下载并转存到业务存储中。',
-            '本站专属路由为 /tts/api/v1/services/aigc/multimodal-generation/generation，请求体与阿里云百炼官方文档完全一致。',
+            '音色不可跨模型混用：qwen-audio-3.1-tts-plus 仅支持上表 3.1 专属音色或对应的声音复刻 ID，传入旧版 qwen3-tts-flash 的 Cherry 等音色会直接报错。',
+            '返回的 output.audio.url 为临时签名链接，建议下载后转存到业务存储中。',
           ],
         },
       ],
