@@ -469,6 +469,7 @@ export function ChannelMutateDrawer({
     ADMIN_PERMISSION_ACTIONS.BIND
   )
   const canRevealChannelKey = currentUser?.role === ROLE.SUPER_ADMIN
+  const canEditPriorityAndWeight = (currentUser?.role ?? ROLE.GUEST) >= ROLE.ADMIN
   const [isCodexCredentialRefreshing, setIsCodexCredentialRefreshing] =
     useState(false)
   const initialModelsRef = useRef<string[]>([])
@@ -2394,6 +2395,7 @@ export function ChannelMutateDrawer({
                 <Input
                   type='number'
                   placeholder='0'
+                  disabled={!canEditPriorityAndWeight}
                   {...field}
                   onChange={(e) => field.onChange(Number(e.target.value))}
                 />
@@ -2416,6 +2418,7 @@ export function ChannelMutateDrawer({
                 <Input
                   type='number'
                   placeholder='0'
+                  disabled={!canEditPriorityAndWeight}
                   {...field}
                   onChange={(e) => field.onChange(Number(e.target.value))}
                 />

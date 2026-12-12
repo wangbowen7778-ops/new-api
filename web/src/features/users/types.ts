@@ -130,6 +130,7 @@ export interface UserFormData {
 
 export type ManageUserAction =
   | 'promote'
+  | 'promote_channel_admin'
   | 'demote'
   | 'enable'
   | 'disable'

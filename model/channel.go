@@ -59,6 +59,7 @@ type Channel struct {
 	ChannelInfo ChannelInfo `json:"channel_info" gorm:"type:json"`
 
 	OtherSettings string `json:"settings" gorm:"column:settings"` // 其他设置，存储azure版本等不需要检索的信息，详见dto.ChannelOtherSettings
+	CreatorId     int    `json:"creator_id" gorm:"index;default:0"`
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
@@ -436,9 +437,17 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 }
 
 func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
+	return GetChannelsByTagAndCreator(tag, 0, idSort, selectAll, sortOptions...)
+}
+
+func GetChannelsByTagAndCreator(tag string, creatorID int, idSort bool, selectAll bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	order := resolveChannelSortOptions(idSort, sortOptions)
-	query := order.Apply(DB.Where("tag = ?", tag))
+	query := DB.Where("tag = ?", tag)
+	if creatorID > 0 {
+		query = query.Where("creator_id = ?", creatorID)
+	}
+	query = order.Apply(query)
 	if !selectAll {
 		query = query.Omit("key")
 	}
@@ -447,6 +456,10 @@ func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...Ch
 }
 
 func SearchChannels(keyword string, group string, model string, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
+	return SearchChannelsByCreator(keyword, group, model, 0, idSort, sortOptions...)
+}
+
+func SearchChannelsByCreator(keyword string, group string, model string, creatorID int, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	modelsCol := "`models`"
 
@@ -465,6 +478,9 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 
 	// 构造基础查询
 	baseQuery := DB.Model(&Channel{}).Omit("key")
+	if creatorID > 0 {
+		baseQuery = baseQuery.Where("creator_id = ?", creatorID)
+	}
 
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
@@ -654,7 +670,7 @@ func (channel *Channel) Update() error {
 		}
 	}
 	var err error
-	err = DB.Model(channel).Omit("key").Updates(channel).Error
+	err = DB.Model(channel).Omit("key", "creator_id").Updates(channel).Error
 	if err != nil {
 		return err
 	}
@@ -980,20 +996,48 @@ func channelPluginHasHook(ch *Channel, hook string) bool {
 }
 
 func EnableChannelByTag(tag string) error {
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Update("status", common.ChannelStatusEnabled).Error
+	return EnableChannelByTagAndCreator(tag, 0)
+}
+
+func EnableChannelByTagAndCreator(tag string, creatorID int) error {
+	query := DB.Model(&Channel{}).Where("tag = ?", tag)
+	if creatorID > 0 {
+		query = query.Where("creator_id = ?", creatorID)
+	}
+	err := query.Update("status", common.ChannelStatusEnabled).Error
 	if err != nil {
 		return err
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
+	if creatorID > 0 {
+		channels, err := GetChannelsByTagAndCreator(tag, creatorID, false, false)
+		if err != nil {
+			return err
+		}
+		for _, ch := range channels {
+			if err := UpdateAbilityStatus(ch.Id, true); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	err = UpdateAbilityStatusByTag(tag, true)
 	return err
 }
 
 func DisableChannelByTag(tag string) error {
+	return DisableChannelByTagAndCreator(tag, 0)
+}
+
+func DisableChannelByTagAndCreator(tag string, creatorID int) error {
 	// Explicit tag-level disable also cancels automatic restoration for
 	// channels that were already disabled because all keys were unavailable.
 	var channels []Channel
-	if err := DB.Where("tag = ?", tag).Find(&channels).Error; err != nil {
+	query := DB.Where("tag = ?", tag)
+	if creatorID > 0 {
+		query = query.Where("creator_id = ?", creatorID)
+	}
+	if err := query.Find(&channels).Error; err != nil {
 		return err
 	}
 	for _, channel := range channels {
@@ -1003,16 +1047,32 @@ func DisableChannelByTag(tag string) error {
 			}
 		}
 	}
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Update("status", common.ChannelStatusManuallyDisabled).Error
+	updateQuery := DB.Model(&Channel{}).Where("tag = ?", tag)
+	if creatorID > 0 {
+		updateQuery = updateQuery.Where("creator_id = ?", creatorID)
+	}
+	err := updateQuery.Update("status", common.ChannelStatusManuallyDisabled).Error
 	if err != nil {
 		return err
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
+	if creatorID > 0 {
+		for _, ch := range channels {
+			if err := UpdateAbilityStatus(ch.Id, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	err = UpdateAbilityStatusByTag(tag, false)
 	return err
 }
 
 func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, group *string, priority *int64, weight *uint, paramOverride *string, headerOverride *string) error {
+	return EditChannelByTagAndCreator(tag, 0, newTag, modelMapping, models, group, priority, weight, paramOverride, headerOverride)
+}
+
+func EditChannelByTagAndCreator(tag string, creatorID int, newTag *string, modelMapping *string, models *string, group *string, priority *int64, weight *uint, paramOverride *string, headerOverride *string) error {
 	updateData := Channel{}
 	shouldReCreateAbilities := false
 	updatedTag := tag
@@ -1045,13 +1105,17 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		updateData.HeaderOverride = headerOverride
 	}
 
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Updates(updateData).Error
+	updateQuery := DB.Model(&Channel{}).Where("tag = ?", tag)
+	if creatorID > 0 {
+		updateQuery = updateQuery.Where("creator_id = ?", creatorID)
+	}
+	err := updateQuery.Updates(updateData).Error
 	if err != nil {
 		return err
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
-	if shouldReCreateAbilities {
-		channels, err := GetChannelsByTag(updatedTag, false, false)
+	if shouldReCreateAbilities || creatorID > 0 {
+		channels, err := GetChannelsByTagAndCreator(updatedTag, creatorID, false, false)
 		if err == nil {
 			for _, channel := range channels {
 				err = channel.UpdateAbilities(nil)
@@ -1090,7 +1154,15 @@ func DeleteChannelByStatus(status int64) (int64, error) {
 }
 
 func DeleteDisabledChannel() (int64, error) {
-	result := DB.Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Delete(&Channel{})
+	return DeleteDisabledChannelsByCreator(0)
+}
+
+func DeleteDisabledChannelsByCreator(creatorID int) (int64, error) {
+	query := DB.Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled)
+	if creatorID > 0 {
+		query = query.Where("creator_id = ?", creatorID)
+	}
+	result := query.Delete(&Channel{})
 	if result.Error == nil {
 		BumpSyncTopic(SyncTopicChannels)
 	}
@@ -1114,6 +1186,10 @@ func GetPaginatedChannelTags(query *gorm.DB, offset int, limit int) ([]*string, 
 }
 
 func SearchTags(keyword string, group string, model string, idSort bool) ([]*string, error) {
+	return SearchTagsByCreator(keyword, group, model, 0, idSort)
+}
+
+func SearchTagsByCreator(keyword string, group string, model string, creatorID int, idSort bool) ([]*string, error) {
 	var tags []*string
 	modelsCol := "`models`"
 
@@ -1135,6 +1211,9 @@ func SearchTags(keyword string, group string, model string, idSort bool) ([]*str
 
 	// 构造基础查询
 	baseQuery := DB.Model(&Channel{}).Omit("key")
+	if creatorID > 0 {
+		baseQuery = baseQuery.Where("creator_id = ?", creatorID)
+	}
 
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"

@@ -1,6 +1,70 @@
 package controller
 
-import "github.com/QuantumNous/new-api/model"
+import (
+	"net/http"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+)
+
+func isChannelScopedToCreator(c *gin.Context) bool {
+	return c.GetInt("role") < common.RoleAdminUser
+}
+
+func channelOwnerID(c *gin.Context) int {
+	if isChannelScopedToCreator(c) {
+		return c.GetInt("id")
+	}
+	return 0
+}
+
+func canAccessChannel(c *gin.Context, channel *model.Channel) bool {
+	if !isChannelScopedToCreator(c) {
+		return true
+	}
+	userID := c.GetInt("id")
+	return userID > 0 && channel != nil && channel.CreatorId == userID
+}
+
+func ensureChannelAccess(c *gin.Context, channel *model.Channel) bool {
+	if canAccessChannel(c, channel) {
+		return true
+	}
+	common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+	return false
+}
+
+func ensureChannelIDsAccess(c *gin.Context, ids []int) bool {
+	if !isChannelScopedToCreator(c) {
+		return true
+	}
+	userID := c.GetInt("id")
+	if userID <= 0 || len(ids) == 0 {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+		return false
+	}
+	uniqueIDs := make(map[int]struct{}, len(ids))
+	deduped := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := uniqueIDs[id]; !ok {
+			uniqueIDs[id] = struct{}{}
+			deduped = append(deduped, id)
+		}
+	}
+	var ownedCount int64
+	if err := model.DB.Model(&model.Channel{}).
+		Where("id IN ? AND creator_id = ?", deduped, userID).
+		Count(&ownedCount).Error; err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	if int(ownedCount) != len(deduped) {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+		return false
+	}
+	return true
+}
 
 func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, requestData map[string]any) bool {
 	if _, ok := requestData["type"]; ok && channel.Type != origin.Type {
@@ -89,6 +153,7 @@ var channelReadOnlyFields = map[string]struct{}{
 	"balance_updated_time": {},
 	"used_quota":           {},
 	"balance_detail":       {},
+	"creator_id":           {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -112,6 +177,9 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	}
 	if _, ok := requestData["balance_detail"]; ok {
 		channel.BalanceDetail = nil
+	}
+	if _, ok := requestData["creator_id"]; ok {
+		channel.CreatorId = 0
 	}
 }
 

@@ -101,6 +101,7 @@ export type DocPageId =
   | 'video-wan3'
   | 'video-wan3-query'
   | 'audio-tts'
+  | 'audio-realtime'
   | 'audio-openai'
   | 'clients-cli'
   | 'clients-ide'

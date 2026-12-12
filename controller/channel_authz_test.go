@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -201,4 +204,174 @@ func TestChannelFieldsAreClassified(t *testing.T) {
 		assert.Truef(t, classified(name),
 			"channel field %q is not classified; add it to channelSensitiveFields, channelNonSensitiveFields, channelOperationalFields, or channelReadOnlyFields in channel_authz.go", name)
 	}
+}
+
+func TestChannelManagerCreatorScoping(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	origDB := model.DB
+	origLogDB := model.LOG_DB
+	origType, origLogType := common.MainDatabaseType(), common.LogDatabaseType()
+	origMaster, origCache, origRedis, origSQLite := common.IsMasterNode, common.MemoryCacheEnabled, common.RedisEnabled, common.SQLitePath
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = origDB, origLogDB
+		common.SetDatabaseTypes(origType, origLogType)
+		common.IsMasterNode, common.MemoryCacheEnabled, common.RedisEnabled, common.SQLitePath = origMaster, origCache, origRedis, origSQLite
+	})
+	t.Setenv("SQL_DSN", "")
+	t.Setenv("LOG_SQL_DSN", "")
+	common.IsMasterNode, common.MemoryCacheEnabled, common.RedisEnabled = true, false, false
+	common.SQLitePath = filepath.Join(t.TempDir(), "channel_authz.db")
+	require.NoError(t, model.InitDB())
+	db := model.DB
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	model.LOG_DB = db
+	common.SetLogDatabaseType(common.MainDatabaseType())
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.User{}, &model.Log{}, &model.AuditLog{}, &model.SystemTask{}))
+	require.NoError(t, authz.Init(db))
+
+	newCtx := func(method, target, body string, userID, role int, params ...gin.Param) (*gin.Context, *httptest.ResponseRecorder) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(method, target, bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", userID)
+		c.Set("role", role)
+		c.Set("username", "tester")
+		c.Params = params
+		return c, rec
+	}
+
+	// Channel Manager #10 cannot set priority or weight when creating a channel.
+	addWithPriority := `{"mode":"single","channel":{"type":1,"name":"cm10-prio","key":"sk-cm10","models":"gpt-4o","group":"default","priority":10}}`
+	c, rec := newCtx(http.MethodPost, "/api/channel/", addWithPriority, 10, common.RoleChannelAdmin)
+	AddChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	addWithWeight := `{"mode":"single","channel":{"type":1,"name":"cm10-weight","key":"sk-cm10","models":"gpt-4o","group":"default","weight":5}}`
+	c, rec = newCtx(http.MethodPost, "/api/channel/", addWithWeight, 10, common.RoleChannelAdmin)
+	AddChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// Channel Manager #10 creates a channel via AddChannel (default priority=0, weight=0).
+	addBody := `{"mode":"single","channel":{"type":1,"name":"cm10-chan","key":"sk-cm10","models":"gpt-4o","group":"default"}}`
+	c, rec = newCtx(http.MethodPost, "/api/channel/", addBody, 10, common.RoleChannelAdmin)
+	AddChannel(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	// Another user (#20) and system/admin (#0) also have channels.
+	otherChan := &model.Channel{Type: 1, Name: "cm20-chan", Key: "sk-cm20", Models: "gpt-4o", Group: "default", Status: common.ChannelStatusManuallyDisabled, CreatorId: 20}
+	require.NoError(t, otherChan.Insert())
+	adminChan := &model.Channel{Type: 1, Name: "admin-chan", Key: "sk-admin", Models: "gpt-4o", Group: "default", Status: common.ChannelStatusEnabled, CreatorId: 0}
+	require.NoError(t, adminChan.Insert())
+
+	var ownChan model.Channel
+	require.NoError(t, db.Where("name = ?", "cm10-chan").First(&ownChan).Error)
+	assert.Equal(t, 10, ownChan.CreatorId)
+
+	// GetAllChannels for CM #10 returns only their own channel.
+	c, rec = newCtx(http.MethodGet, "/api/channel/?p=1&page_size=20", "", 10, common.RoleChannelAdmin)
+	GetAllChannels(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var listResp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Items []model.Channel `json:"items"`
+			Total int64           `json:"total"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &listResp))
+	require.True(t, listResp.Success)
+	assert.Equal(t, int64(1), listResp.Data.Total)
+	require.Len(t, listResp.Data.Items, 1)
+	assert.Equal(t, ownChan.Id, listResp.Data.Items[0].Id)
+
+	// GetAllChannels for Admin returns all 3 channels.
+	c, rec = newCtx(http.MethodGet, "/api/channel/?p=1&page_size=20", "", 1, common.RoleAdminUser)
+	GetAllChannels(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &listResp))
+	assert.Equal(t, int64(3), listResp.Data.Total)
+
+	// SearchChannels for CM #10 returns only their own channel.
+	c, rec = newCtx(http.MethodGet, "/api/channel/search?keyword=chan", "", 10, common.RoleChannelAdmin)
+	SearchChannels(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &listResp))
+	assert.Equal(t, int64(1), listResp.Data.Total)
+	require.Len(t, listResp.Data.Items, 1)
+	assert.Equal(t, ownChan.Id, listResp.Data.Items[0].Id)
+
+	// CM #10 can get and edit their own channel (including sensitive key), and cannot spoof creator_id.
+	c, rec = newCtx(http.MethodGet, "/api/channel/"+strconv.Itoa(ownChan.Id), "", 10, common.RoleChannelAdmin, gin.Param{Key: "id", Value: strconv.Itoa(ownChan.Id)})
+	GetChannel(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	updateOwnBody := `{"id":` + strconv.Itoa(ownChan.Id) + `,"type":1,"name":"cm10-updated","key":"sk-cm10-new","models":"gpt-4o","group":"default","creator_id":999}`
+	c, rec = newCtx(http.MethodPut, "/api/channel/", updateOwnBody, 10, common.RoleChannelAdmin)
+	UpdateChannel(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	reloadedOwn, err := model.GetChannelById(ownChan.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, "cm10-updated", reloadedOwn.Name)
+	assert.Equal(t, "sk-cm10-new", reloadedOwn.Key)
+	assert.Equal(t, 10, reloadedOwn.CreatorId)
+
+	// CM #10 cannot modify priority or weight on update or via tag edit.
+	updateOwnPrio := `{"id":` + strconv.Itoa(ownChan.Id) + `,"type":1,"name":"cm10-updated","models":"gpt-4o","group":"default","priority":50}`
+	c, rec = newCtx(http.MethodPut, "/api/channel/", updateOwnPrio, 10, common.RoleChannelAdmin)
+	UpdateChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	updateOwnWeight := `{"id":` + strconv.Itoa(ownChan.Id) + `,"type":1,"name":"cm10-updated","models":"gpt-4o","group":"default","weight":20}`
+	c, rec = newCtx(http.MethodPut, "/api/channel/", updateOwnWeight, 10, common.RoleChannelAdmin)
+	UpdateChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	editTagPrio := `{"tag":"t1","priority":10}`
+	c, rec = newCtx(http.MethodPut, "/api/channel/tag", editTagPrio, 10, common.RoleChannelAdmin)
+	EditTagChannels(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	editTagWeight := `{"tag":"t1","weight":5}`
+	c, rec = newCtx(http.MethodPut, "/api/channel/tag", editTagWeight, 10, common.RoleChannelAdmin)
+	EditTagChannels(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// CM #10 is forbidden from getting, editing, or deleting another user's channel.
+	c, rec = newCtx(http.MethodGet, "/api/channel/"+strconv.Itoa(otherChan.Id), "", 10, common.RoleChannelAdmin, gin.Param{Key: "id", Value: strconv.Itoa(otherChan.Id)})
+	GetChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	updateOtherBody := `{"id":` + strconv.Itoa(otherChan.Id) + `,"type":1,"name":"hacked","models":"gpt-4o","group":"default"}`
+	c, rec = newCtx(http.MethodPut, "/api/channel/", updateOtherBody, 10, common.RoleChannelAdmin)
+	UpdateChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	c, rec = newCtx(http.MethodDelete, "/api/channel/"+strconv.Itoa(otherChan.Id), "", 10, common.RoleChannelAdmin, gin.Param{Key: "id", Value: strconv.Itoa(otherChan.Id)})
+	DeleteChannel(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// DeleteDisabledChannel for CM #10 must not delete CM #20's disabled channel.
+	c, rec = newCtx(http.MethodDelete, "/api/channel/disabled", "", 10, common.RoleChannelAdmin)
+	DeleteDisabledChannel(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	stillExists, err := model.GetChannelById(otherChan.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, otherChan.Id, stillExists.Id)
+
+	// Batch delete mixing own + other channel is rejected (403) and deletes neither.
+	batchBody := `{"ids":[` + strconv.Itoa(ownChan.Id) + `,` + strconv.Itoa(otherChan.Id) + `]}`
+	c, rec = newCtx(http.MethodPost, "/api/channel/batch", batchBody, 10, common.RoleChannelAdmin)
+	DeleteChannelBatch(c)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// CM #10 can delete their own channel.
+	c, rec = newCtx(http.MethodDelete, "/api/channel/"+strconv.Itoa(ownChan.Id), "", 10, common.RoleChannelAdmin, gin.Param{Key: "id", Value: strconv.Itoa(ownChan.Id)})
+	DeleteChannel(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	_, err = model.GetChannelById(ownChan.Id, false)
+	assert.Error(t, err)
 }

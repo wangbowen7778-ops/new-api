@@ -131,7 +131,7 @@ func AccessTokenCatalog(userID, role int) []AccessTokenCatalogGroup {
 		resource.Actions = slices.Clone(resource.Actions)
 		resources[resource.group] = append(resources[resource.group], resource)
 	}
-	if role >= common.RoleAdminUser {
+	if role >= common.RoleChannelAdmin {
 		for _, definition := range authz.Catalog() {
 			resource := AccessTokenResource{Resource: definition.Resource, LabelKey: definition.LabelKey}
 			for _, action := range definition.Actions {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -992,6 +993,11 @@ func TestBuildTieredTokenParams_UnpricedLongTTLCacheWrites(t *testing.T) {
 			ClaudeCacheCreation5mTokens: split5m, ClaudeCacheCreation1hTokens: split1h,
 			PromptTokensDetails: dto.InputTokenDetails{CachedCreationTokens: split5m + split1h}}
 	}
+	kimiOpenAI := func(split5m, split1h int) dto.Usage {
+		return dto.Usage{PromptTokens: 1351,
+			ClaudeCacheCreation5mTokens: split5m, ClaudeCacheCreation1hTokens: split1h,
+			PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: split5m + split1h}}
+	}
 	for _, tc := range []struct {
 		name               string
 		usage              dto.Usage
@@ -1004,6 +1010,8 @@ func TestBuildTieredTokenParams_UnpricedLongTTLCacheWrites(t *testing.T) {
 		{"openai 30m stays in p", openai, `tier("base", p * 10 + cr * 1 + cc12h * 25)`, 4000, 0, 0, 4000, 144000},
 		{"openai 12h bills twice in p", openai, `tier("base", p * 10 + cr * 1)`, 12000, 0, 0, 0, 124000},
 		{"openai writes without a ttl split", unsplit, `tier("base", p * 10 + cr * 1 + cc * 12.5 + cc12h * 25)`, 1000, 7000, 0, 0, 101500},
+		{"openai 5m and 1h priced separately", kimiOpenAI(344, 1000), `tier("base", p * 10 + cc * 12.5 + cc1h * 20)`, 7, 344, 1000, 0, 24370},
+		{"openai 1h joins cc at 1.6x", kimiOpenAI(0, 1000), `tier("base", p * 10 + cc * 12.5)`, 351, 1600, 0, 0, 23510},
 		{"claude 1h joins cc at 1.6x", claude(0, 10000), `tier("base", p * 3 + c * 15 + cr * 0.3 + cc * 3.75)`, 100, 16000, 0, 0, 60300},
 		{"claude 5m bills as input", claude(10000, 0), `tier("base", p * 3 + c * 15)`, 10100, 0, 0, 0, 30300},
 		{"claude 5m bills as input beside priced 1h", claude(2000, 10000), `tier("base", p * 3 + cc1h * 6)`, 2100, 0, 10000, 0, 66300},
@@ -1173,6 +1181,211 @@ func TestSamePriceCacheReadsRemainInInput(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, previousCost, cost, "folding cache reads into input must preserve the charge")
 			assert.Equal(t, separateParams.Len, params.Len, "tier conditions keep the full context length")
+		})
+	}
+}
+
+func TestRealtimeUsageUnmarshalAndTieredSettle(t *testing.T) {
+	const expr = `tier("standard", p * 1.5 + c * 4.5 + ai * 6 + ao * 12)`
+
+	cases := []struct {
+		name           string
+		payload        string
+		wantTextIn     int
+		wantAudioIn    int
+		wantTextOut    int
+		wantAudioOut   int
+		wantQuotaAfter int
+	}{
+		{
+			name:           "DashScope and OpenAI GA plural token details",
+			payload:        `{"total_tokens":119,"input_tokens":30,"output_tokens":89,"input_tokens_details":{"text_tokens":30},"output_tokens_details":{"text_tokens":19,"audio_tokens":70}}`,
+			wantTextIn:     30,
+			wantAudioIn:    0,
+			wantTextOut:    19,
+			wantAudioOut:   70,
+			wantQuotaAfter: 354, // (30*1.5 + 19*4.5 + 70*12) / 1e6 * 500000 * 0.73 = 354.2325
+		},
+		{
+			name:           "legacy Beta Realtime singular token details",
+			payload:        `{"total_tokens":140,"input_tokens":50,"output_tokens":90,"input_token_details":{"text_tokens":10,"audio_tokens":40},"output_token_details":{"text_tokens":20,"audio_tokens":70}}`,
+			wantTextIn:     10,
+			wantAudioIn:    40,
+			wantTextOut:    20,
+			wantAudioOut:   70,
+			wantQuotaAfter: 433, // (10*1.5 + 40*6 + 20*4.5 + 70*12) / 1e6 * 500000 * 0.73 = 432.525
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var usage dto.RealtimeUsage
+			require.NoError(t, common.Unmarshal([]byte(tc.payload), &usage))
+			assert.Equal(t, tc.wantTextIn, usage.InputTokenDetails.TextTokens)
+			assert.Equal(t, tc.wantAudioIn, usage.InputTokenDetails.AudioTokens)
+			assert.Equal(t, tc.wantTextOut, usage.OutputTokenDetails.TextTokens)
+			assert.Equal(t, tc.wantAudioOut, usage.OutputTokenDetails.AudioTokens)
+
+			snap := makeSnapshot(expr, 0.73, 0, 0)
+			info := &relaycommon.RelayInfo{TieredBillingSnapshot: snap}
+			usageDTO := &dto.Usage{
+				PromptTokens:           usage.InputTokens,
+				CompletionTokens:       usage.OutputTokens,
+				TotalTokens:            usage.TotalTokens,
+				PromptTokensDetails:    usage.InputTokenDetails,
+				CompletionTokenDetails: usage.OutputTokenDetails,
+			}
+			usedVars := billingexpr.UsedVarsByHash(snap.ExprString, snap.ExprHash)
+			ok, quota, res := TryTieredSettle(info, BuildTieredTokenParams(usageDTO, false, usedVars))
+			require.True(t, ok)
+			require.NotNil(t, res)
+			assert.Equal(t, tc.wantQuotaAfter, quota)
+		})
+	}
+}
+
+func TestPreAndPostWssConsumeQuota_NoDoubleCharge(t *testing.T) {
+	prevBatch := common.BatchUpdateEnabled
+	common.BatchUpdateEnabled = false
+	prevLogConsume := common.LogConsumeEnabled
+	common.LogConsumeEnabled = true
+	t.Cleanup(func() {
+		common.BatchUpdateEnabled = prevBatch
+		common.LogConsumeEnabled = prevLogConsume
+	})
+
+	const expr = `tier("standard", p * 1.5 + c * 4.5 + ai * 6 + ao * 12)`
+	const startQuota = 10000
+
+	cases := []struct {
+		name        string
+		userID      int
+		tokenID     int
+		tokenKey    string
+		preConsumed int
+		turns       []dto.RealtimeUsage
+		wantQuota   int
+	}{
+		{
+			name:        "single turn trusted user matches tiered_expr without double charge",
+			userID:      951,
+			tokenID:     951,
+			tokenKey:    "wss-single-trusted",
+			preConsumed: 0,
+			turns: []dto.RealtimeUsage{
+				{
+					TotalTokens:        41,
+					InputTokens:        25,
+					OutputTokens:       16,
+					InputTokenDetails:  dto.InputTokenDetails{TextTokens: 25},
+					OutputTokenDetails: dto.OutputTokenDetails{TextTokens: 3, AudioTokens: 13},
+				},
+			},
+			wantQuota: 76, // (25*1.5 + 3*4.5 + 13*12) / 1e6 * 500000 * 0.73 = 75.555 -> 76
+		},
+		{
+			name:        "multi turn with initial pre-consume reconciles exact total",
+			userID:      952,
+			tokenID:     952,
+			tokenKey:    "wss-multi-preconsume",
+			preConsumed: 50,
+			turns: []dto.RealtimeUsage{
+				{
+					TotalTokens:        41,
+					InputTokens:        25,
+					OutputTokens:       16,
+					InputTokenDetails:  dto.InputTokenDetails{TextTokens: 25},
+					OutputTokenDetails: dto.OutputTokenDetails{TextTokens: 3, AudioTokens: 13},
+				},
+				{
+					TotalTokens:        41,
+					InputTokens:        25,
+					OutputTokens:       16,
+					InputTokenDetails:  dto.InputTokenDetails{TextTokens: 25},
+					OutputTokenDetails: dto.OutputTokenDetails{TextTokens: 3, AudioTokens: 13},
+				},
+			},
+			wantQuota: 151, // (50*1.5 + 6*4.5 + 26*12) / 1e6 * 500000 * 0.73 = 151.11 -> 151
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setupSubscriptionSettleTables(t)
+			prevLogDB := model.LOG_DB
+			t.Cleanup(func() { model.LOG_DB = prevLogDB })
+			t.Setenv("LOG_SQL_DSN", "")
+			require.NoError(t, model.InitLogDB())
+			require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+
+			seedUser(t, tc.userID, startQuota-tc.preConsumed)
+			seedToken(t, tc.tokenID, tc.userID, tc.tokenKey, startQuota-tc.preConsumed)
+			if tc.preConsumed > 0 {
+				require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", tc.tokenID).Update("used_quota", tc.preConsumed).Error)
+			}
+			seedChannel(t, tc.userID)
+
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime?model=qwen-audio-3.1-realtime-flash", nil)
+			ctx.Set("token_name", "bailian")
+
+			snap := makeSnapshot(expr, 0.73, 0, 0)
+			info := &relaycommon.RelayInfo{
+				UserId:                tc.userID,
+				TokenId:               tc.tokenID,
+				TokenKey:              "sk-" + tc.tokenKey,
+				OriginModelName:       "qwen-audio-3.1-realtime-flash",
+				UsingGroup:            "百炼官方",
+				UserGroup:             "default",
+				TieredBillingSnapshot: snap,
+				FinalPreConsumedQuota: tc.preConsumed,
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelId:         tc.userID,
+					UpstreamModelName: "qwen-audio-3.1-realtime-flash",
+				},
+				PriceData: types.PriceData{
+					GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.73},
+				},
+			}
+			info.Billing = &BillingSession{
+				relayInfo:        info,
+				funding:          &WalletFunding{userId: tc.userID, consumed: tc.preConsumed},
+				preConsumedQuota: tc.preConsumed,
+				tokenConsumed:    tc.preConsumed,
+			}
+
+			var sumUsage dto.RealtimeUsage
+			for i := range tc.turns {
+				turn := tc.turns[i]
+				charged, err := PreWssConsumeQuota(ctx, info, &turn)
+				require.NoError(t, err)
+				assert.Equal(t, 76, charged, "each turn must use tiered_expr rather than placeholder model_ratio")
+				sumUsage.TotalTokens += turn.TotalTokens
+				sumUsage.InputTokens += turn.InputTokens
+				sumUsage.OutputTokens += turn.OutputTokens
+				sumUsage.InputTokenDetails.TextTokens += turn.InputTokenDetails.TextTokens
+				sumUsage.InputTokenDetails.AudioTokens += turn.InputTokenDetails.AudioTokens
+				sumUsage.OutputTokenDetails.TextTokens += turn.OutputTokenDetails.TextTokens
+				sumUsage.OutputTokenDetails.AudioTokens += turn.OutputTokenDetails.AudioTokens
+			}
+
+			PostWssConsumeQuota(ctx, info, info.UpstreamModelName, &sumUsage, nil)
+
+			var user model.User
+			require.NoError(t, model.DB.Where("id = ?", tc.userID).First(&user).Error)
+			assert.Equal(t, startQuota-tc.wantQuota, user.Quota, "user wallet balance must only be charged once")
+			assert.Equal(t, tc.wantQuota, user.UsedQuota, "user used_quota must match actual charged quota")
+
+			var tok model.Token
+			require.NoError(t, model.DB.Where("id = ?", tc.tokenID).First(&tok).Error)
+			assert.Equal(t, startQuota-tc.wantQuota, tok.RemainQuota, "token remain quota must only be charged once")
+			assert.Equal(t, tc.wantQuota, tok.UsedQuota, "token used_quota must match actual charged quota")
+
+			var consumeLog model.Log
+			require.Eventually(t, func() bool {
+				return model.LOG_DB.Where("user_id = ?", tc.userID).First(&consumeLog).Error == nil
+			}, 2*time.Second, 10*time.Millisecond)
+			assert.Equal(t, tc.wantQuota, consumeLog.Quota, "consume log must match actual deducted quota")
 		})
 	}
 }

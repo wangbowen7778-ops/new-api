@@ -116,11 +116,17 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 			if claudeResponse.Message != nil {
 				info.UpstreamModelName = claudeResponse.Message.Model
 			}
+			if relaycommon.ApplyCacheWriteHeaderUsage(info, nil, claudeInfo.Usage) {
+				data = string(relaycommon.PatchClaudeMessageStartUsageCacheWriteSplit([]byte(data), claudeInfo.Usage))
+			}
 		} else if claudeResponse.Type == "message_delta" {
 			// 确保 message_delta 的 usage 包含完整的 input_tokens 和 cache 相关字段
 			// 解决 AWS Bedrock 等上游返回的 message_delta 缺少这些字段的问题
 			if !shouldSkipClaudeMessageDeltaUsagePatch(info) {
 				data = patchClaudeMessageDeltaUsageData(data, buildMessageDeltaPatchUsage(&claudeResponse, claudeInfo))
+			}
+			if relaycommon.ApplyCacheWriteHeaderUsage(info, nil, claudeInfo.Usage) {
+				data = string(relaycommon.PatchClaudeUsageCacheWriteSplit([]byte(data), claudeInfo.Usage))
 			}
 		}
 		countClaudeStreamBillableTools(info, &claudeResponse)
@@ -386,6 +392,7 @@ func ClaudeStreamHandler(c *gin.Context, resp *http.Response, info *relaycommon.
 		return HandleStartedStreamError(c, info, claudeInfo, started, err)
 	}
 
+	relaycommon.ApplyCacheWriteHeaderUsage(info, resp, claudeInfo.Usage)
 	HandleStreamFinalResponse(c, info, claudeInfo)
 	return claudeInfo.Usage, nil
 }
@@ -419,6 +426,8 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		claudeInfo.Usage.ClaudeCacheCreation1hTokens = claudeResponse.Usage.GetCacheCreation1hTokens()
 		claudeInfo.Usage.CompletionTokenDetails.ReasoningTokens = claudeResponse.Usage.GetThinkingTokens()
 	}
+	cacheSplitApplied := relaycommon.ApplyCacheWriteHeaderUsage(info, httpResp, claudeInfo.Usage)
+	relaycommon.SetCacheWriteResponseHeaders(info, httpResp, claudeInfo.Usage)
 	var responseData []byte
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
@@ -444,8 +453,14 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
+		if cacheSplitApplied {
+			responseData = relaycommon.PatchOpenAIResponsesUsageCacheWriteSplit(responseData, claudeInfo.Usage)
+		}
 	case types.RelayFormatClaude:
 		responseData = data
+		if cacheSplitApplied {
+			responseData = relaycommon.PatchClaudeUsageCacheWriteSplit(responseData, claudeInfo.Usage)
+		}
 	case types.RelayFormatGemini:
 		{
 			convertResult, convertErr := service.ConvertResponse(c, info, types.RelayFormatGemini, &claudeResponse)

@@ -111,27 +111,54 @@ func BuildTieredTokenParams(usage *dto.Usage, isClaudeUsageSemantic bool, usedVa
 		if usedVars["cr"] {
 			p -= cr
 		}
-		// prompt_tokens counts every cache write once. A 12h write without
-		// its own price joins cc at twice its count; ccTokens keeps the real
-		// count that cc takes out of p, and an unpriced cc leaves p the extra.
-		cc12h = float64(usage.PromptTokensDetails.CacheWrite12hTokens())
-		cc -= cc12h
-		ccTokens := cc
-		if usedVars["cc12h"] {
-			p -= cc12h
+		if usage.PromptTokensDetails.CacheWrite12hTokens() == 0 &&
+			(usage.ClaudeCacheCreation5mTokens > 0 || usage.ClaudeCacheCreation1hTokens > 0) {
+			// Non-Anthropic upstreams (e.g. Kimi/Moonshot) can report 5m/1h
+			// cache writes while prompt_tokens still includes all writes once.
+			split5m, split1h := relayconvert.NormalizeCacheCreationSplit(
+				usage.PromptTokensDetails.CacheCreationTokensTotal(),
+				usage.ClaudeCacheCreation5mTokens,
+				usage.ClaudeCacheCreation1hTokens,
+			)
+			cc = float64(split5m)
+			cc1h = float64(split1h)
+			ccTokens := cc
+			if usedVars["cc1h"] {
+				p -= cc1h
+			} else if cc1h > 0 {
+				ccTokens += cc1h
+				cc += cc1h * hosttypes.ClaudeCacheCreation1hMultiplier
+				cc1h = 0
+			}
+			if usedVars["cc"] {
+				p -= ccTokens
+			} else {
+				p += cc - ccTokens
+				cc = 0
+			}
 		} else {
-			ccTokens += cc12h
-			cc += cc12h * hosttypes.OpenAICacheCreation12hMultiplier
-			cc12h = 0
-		}
-		if usedVars["cc"] {
-			p -= ccTokens
-		} else {
-			p += cc - ccTokens
-			cc = 0
-		}
-		if usedVars["cc1h"] {
-			p -= cc1h
+			// prompt_tokens counts every cache write once. A 12h write without
+			// its own price joins cc at twice its count; ccTokens keeps the real
+			// count that cc takes out of p, and an unpriced cc leaves p the extra.
+			cc12h = float64(usage.PromptTokensDetails.CacheWrite12hTokens())
+			cc -= cc12h
+			ccTokens := cc
+			if usedVars["cc12h"] {
+				p -= cc12h
+			} else {
+				ccTokens += cc12h
+				cc += cc12h * hosttypes.OpenAICacheCreation12hMultiplier
+				cc12h = 0
+			}
+			if usedVars["cc"] {
+				p -= ccTokens
+			} else {
+				p += cc - ccTokens
+				cc = 0
+			}
+			if usedVars["cc1h"] {
+				p -= cc1h
+			}
 		}
 		if usedVars["img"] {
 			p -= img

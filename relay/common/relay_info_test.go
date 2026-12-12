@@ -3,6 +3,8 @@ package common
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -397,4 +399,260 @@ func TestInitChannelMetaResetsPerAttemptStreamStateAndPreservesRequestState(t *t
 
 func ptr[T any](value T) *T {
 	return &value
+}
+
+func TestCacheWriteHeaderUsageAndEmission(t *testing.T) {
+	t.Run("extracts requested TTL from OpenAI, Responses, and Claude requests", func(t *testing.T) {
+		assert.Equal(t, "1h", ExtractRequestedCacheWriteTTL(&dto.GeneralOpenAIRequest{
+			PromptCacheOptions: json.RawMessage(`{"mode":"implicit","ttl":"1h"}`),
+		}))
+		assert.Equal(t, "5m", ExtractRequestedCacheWriteTTL(&dto.OpenAIResponsesRequest{
+			PromptCacheRetention: json.RawMessage(`"5m"`),
+		}))
+		assert.Equal(t, "1h", ExtractRequestedCacheWriteTTL(&dto.ClaudeRequest{
+			CacheControl: json.RawMessage(`{"type":"ephemeral","ttl":"1h"}`),
+		}))
+		assert.Equal(t, "", ExtractRequestedCacheWriteTTL(&dto.GeneralOpenAIRequest{
+			PromptCacheOptions: json.RawMessage(`{"ttl":"30m"}`),
+		}))
+	})
+
+	t.Run("parses upstream Msh-Usage headers and saturates oversized values", func(t *testing.T) {
+		resp := &http.Response{Header: http.Header{
+			HeaderMshCacheWriteTokens5m: []string{"1200"},
+			HeaderMshCacheWriteTokens1h: []string{"9999999999999"},
+		}}
+		usage := &dto.Usage{PromptTokens: 2000}
+		usage.BillingUsage = dto.NewOpenAIChatBillingUsage(&dto.Usage{PromptTokens: 2000})
+		ApplyCacheWriteHeaderUsage(&RelayInfo{OriginModelName: "kimi-k3.1-pro"}, resp, usage)
+
+		assert.Equal(t, 1200, usage.ClaudeCacheCreation5mTokens)
+		assert.Equal(t, math.MaxInt32, usage.ClaudeCacheCreation1hTokens)
+		assert.Equal(t, math.MaxInt32, usage.PromptTokensDetails.CacheWriteTokens)
+		assert.Equal(t, 1200, usage.BillingUsage.OpenAIUsage.ClaudeCacheCreation5mTokens)
+		assert.Equal(t, math.MaxInt32, usage.BillingUsage.OpenAIUsage.ClaudeCacheCreation1hTokens)
+	})
+
+	t.Run("maps aggregate cache_write_tokens by requested TTL and emits response headers", func(t *testing.T) {
+		resp := &http.Response{Header: http.Header{}}
+		info := &RelayInfo{OriginModelName: "kimi-k3.1-pro", RequestedCacheWriteTTL: "1h"}
+		usage := &dto.Usage{
+			PromptTokens:        1351,
+			PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1344},
+		}
+		ApplyCacheWriteHeaderUsage(info, resp, usage)
+		SetCacheWriteResponseHeaders(info, resp, usage)
+
+		assert.Equal(t, 0, usage.ClaudeCacheCreation5mTokens)
+		assert.Equal(t, 1344, usage.ClaudeCacheCreation1hTokens)
+		assert.Equal(t, "1344", resp.Header.Get(HeaderMshCacheWriteTokens1h))
+		assert.Equal(t, "0", resp.Header.Get(HeaderMshCacheWriteTokens5m))
+	})
+
+	t.Run("defaults Kimi aggregate cache_write_tokens to 5m when TTL omitted", func(t *testing.T) {
+		resp := &http.Response{Header: http.Header{}}
+		info := &RelayInfo{OriginModelName: "kimi-k3.1-pro"}
+		usage := &dto.Usage{
+			PromptTokens:        1351,
+			PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1344},
+		}
+		ApplyCacheWriteHeaderUsage(info, resp, usage)
+		SetCacheWriteResponseHeaders(info, resp, usage)
+
+		assert.Equal(t, 1344, usage.ClaudeCacheCreation5mTokens)
+		assert.Equal(t, "1344", resp.Header.Get(HeaderMshCacheWriteTokens5m))
+	})
+
+	t.Run("does not emit Msh headers on unrelated OpenAI models", func(t *testing.T) {
+		resp := &http.Response{Header: http.Header{}}
+		info := &RelayInfo{OriginModelName: "gpt-4o"}
+		usage := &dto.Usage{
+			PromptTokens:        1000,
+			PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 500},
+		}
+		ApplyCacheWriteHeaderUsage(info, resp, usage)
+		SetCacheWriteResponseHeaders(info, resp, usage)
+
+		assert.Equal(t, 0, usage.ClaudeCacheCreation5mTokens)
+		assert.Empty(t, resp.Header.Get(HeaderMshCacheWriteTokens5m))
+	})
+
+	t.Run("patches OpenAI and Claude response body usage with 5m/1h splits", func(t *testing.T) {
+		usage := &dto.Usage{ClaudeCacheCreation5mTokens: 344, ClaudeCacheCreation1hTokens: 1000}
+
+		oaiBody := PatchOpenAIUsageCacheWriteSplit([]byte(`{"id":"c1","usage":{"prompt_tokens":1351,"prompt_tokens_details":{"cache_write_tokens":1344}}}`), usage)
+		var oaiDecoded map[string]any
+		require.NoError(t, json.Unmarshal(oaiBody, &oaiDecoded))
+		oaiUsage := oaiDecoded["usage"].(map[string]any)
+		assert.Equal(t, float64(344), oaiUsage["claude_cache_creation_5_m_tokens"])
+		assert.Equal(t, float64(1000), oaiUsage["claude_cache_creation_1_h_tokens"])
+
+		claudeBody := PatchClaudeUsageCacheWriteSplit([]byte(`{"id":"m1","usage":{"input_tokens":7,"output_tokens":16,"cache_creation_input_tokens":1344}}`), usage)
+		var claudeDecoded map[string]any
+		require.NoError(t, json.Unmarshal(claudeBody, &claudeDecoded))
+		claudeUsage := claudeDecoded["usage"].(map[string]any)
+		cc := claudeUsage["cache_creation"].(map[string]any)
+		assert.Equal(t, float64(344), cc["ephemeral_5m_input_tokens"])
+		assert.Equal(t, float64(1000), cc["ephemeral_1h_input_tokens"])
+	})
+
+	t.Run("remaps upstream 5m headers and bodies back to requested 1h or 5m after cache-ttl-rewrite", func(t *testing.T) {
+		rewriteRecord := []RequestPluginRecord{{
+			Plugin:  "cache-ttl-rewrite",
+			Stage:   "outbound",
+			Changes: []RequestPluginChange{{Op: "replace", Path: "cache_control.ttl", Value: json.RawMessage(`"30m"`)}},
+		}}
+
+		// 1h requested -> rewritten to 30m -> upstream reports 5m=1344, 1h=0 in both headers and body
+		resp1h := &http.Response{Header: http.Header{
+			HeaderMshCacheWriteTokens5m: []string{"1344"},
+			HeaderMshCacheWriteTokens1h: []string{"0"},
+		}}
+		info1h := &RelayInfo{
+			OriginModelName:        "kimi-k3.1-pro",
+			RequestedCacheWriteTTL: "1h",
+			RequestPluginRecord:    rewriteRecord,
+		}
+		claudeUsageDTO := &dto.ClaudeUsage{
+			InputTokens:              7,
+			OutputTokens:             16,
+			CacheCreationInputTokens: 1344,
+			CacheCreation: &dto.ClaudeCacheCreationUsage{
+				Ephemeral5mInputTokens: 1344,
+				Ephemeral1hInputTokens: 0,
+			},
+		}
+		usage1h := &dto.Usage{
+			PromptTokens:                7,
+			CompletionTokens:            16,
+			UsageSemantic:               "anthropic",
+			PromptTokensDetails:         dto.InputTokenDetails{CachedCreationTokens: 1344},
+			ClaudeCacheCreation5mTokens: 1344,
+			ClaudeCacheCreation1hTokens: 0,
+			BillingUsage:                dto.NewClaudeMessagesBillingUsage(claudeUsageDTO),
+		}
+
+		applied := ApplyCacheWriteHeaderUsage(info1h, resp1h, usage1h)
+		SetCacheWriteResponseHeaders(info1h, resp1h, usage1h)
+
+		assert.True(t, applied)
+		assert.Equal(t, 0, usage1h.ClaudeCacheCreation5mTokens)
+		assert.Equal(t, 1344, usage1h.ClaudeCacheCreation1hTokens)
+		assert.Equal(t, 0, usage1h.BillingUsage.ClaudeUsage.CacheCreation.Ephemeral5mInputTokens)
+		assert.Equal(t, 1344, usage1h.BillingUsage.ClaudeUsage.CacheCreation.Ephemeral1hInputTokens)
+		assert.Equal(t, "0", resp1h.Header.Get(HeaderMshCacheWriteTokens5m))
+		assert.Equal(t, "1344", resp1h.Header.Get(HeaderMshCacheWriteTokens1h))
+
+		// Claude body: stale 5m must be zeroed and 1h populated
+		patchedClaude := PatchClaudeUsageCacheWriteSplit(
+			[]byte(`{"id":"m1","usage":{"input_tokens":7,"output_tokens":16,"cache_creation_input_tokens":1344,"cache_creation":{"ephemeral_5m_input_tokens":1344,"ephemeral_1h_input_tokens":0}}}`),
+			usage1h,
+		)
+		var decodedClaude map[string]any
+		require.NoError(t, json.Unmarshal(patchedClaude, &decodedClaude))
+		cc := decodedClaude["usage"].(map[string]any)["cache_creation"].(map[string]any)
+		assert.Equal(t, float64(0), cc["ephemeral_5m_input_tokens"])
+		assert.Equal(t, float64(1344), cc["ephemeral_1h_input_tokens"])
+
+		// Claude streaming message_start: stale 5m must be zeroed and 1h populated
+		patchedStart := PatchClaudeMessageStartUsageCacheWriteSplit(
+			[]byte(`{"type":"message_start","message":{"usage":{"input_tokens":7,"cache_creation_input_tokens":1344,"cache_creation":{"ephemeral_5m_input_tokens":1344,"ephemeral_1h_input_tokens":0}}}}`),
+			usage1h,
+		)
+		var decodedStart map[string]any
+		require.NoError(t, json.Unmarshal(patchedStart, &decodedStart))
+		startCC := decodedStart["message"].(map[string]any)["usage"].(map[string]any)["cache_creation"].(map[string]any)
+		assert.Equal(t, float64(0), startCC["ephemeral_5m_input_tokens"])
+		assert.Equal(t, float64(1344), startCC["ephemeral_1h_input_tokens"])
+
+		// OpenAI body: stale 5m must be zeroed and 1h populated
+		patchedOpenAI := PatchOpenAIUsageCacheWriteSplit(
+			[]byte(`{"id":"c1","usage":{"prompt_tokens":1351,"claude_cache_creation_5_m_tokens":1344,"prompt_tokens_details":{"cache_write_tokens":1344}}}`),
+			usage1h,
+		)
+		var decodedOpenAI map[string]any
+		require.NoError(t, json.Unmarshal(patchedOpenAI, &decodedOpenAI))
+		oaiUsage := decodedOpenAI["usage"].(map[string]any)
+		assert.Equal(t, float64(0), oaiUsage["claude_cache_creation_5_m_tokens"])
+		assert.Equal(t, float64(1344), oaiUsage["claude_cache_creation_1_h_tokens"])
+
+		// 5m requested -> rewritten to 30m -> upstream reports aggregate cache_write_tokens
+		resp5m := &http.Response{Header: http.Header{
+			HeaderMshCacheWriteTokens5m: []string{"0"},
+			HeaderMshCacheWriteTokens1h: []string{"0"},
+		}}
+		info5m := &RelayInfo{
+			OriginModelName:        "kimi-k3.1-pro",
+			RequestedCacheWriteTTL: "5m",
+			RequestPluginRecord:    rewriteRecord,
+		}
+		usage5m := &dto.Usage{
+			PromptTokens:        1351,
+			PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1344},
+		}
+		assert.True(t, ApplyCacheWriteHeaderUsage(info5m, resp5m, usage5m))
+		SetCacheWriteResponseHeaders(info5m, resp5m, usage5m)
+		assert.Equal(t, 1344, usage5m.ClaudeCacheCreation5mTokens)
+		assert.Equal(t, 0, usage5m.ClaudeCacheCreation1hTokens)
+		assert.Equal(t, "1344", resp5m.Header.Get(HeaderMshCacheWriteTokens5m))
+		assert.Equal(t, "0", resp5m.Header.Get(HeaderMshCacheWriteTokens1h))
+
+		// Responses non-streaming and streaming body patching
+		patchedRespNonStream := PatchOpenAIResponsesUsageCacheWriteSplit(
+			[]byte(`{"id":"resp_1","usage":{"input_tokens":1351,"input_tokens_details":{"cached_tokens":0},"claude_cache_creation_5_m_tokens":1344}}`),
+			usage1h,
+		)
+		var decodedRespNonStream map[string]any
+		require.NoError(t, json.Unmarshal(patchedRespNonStream, &decodedRespNonStream))
+		respUsage := decodedRespNonStream["usage"].(map[string]any)
+		assert.Equal(t, float64(0), respUsage["claude_cache_creation_5_m_tokens"])
+		assert.Equal(t, float64(1344), respUsage["claude_cache_creation_1_h_tokens"])
+		assert.Equal(t, float64(1344), respUsage["input_tokens_details"].(map[string]any)["cache_write_tokens"])
+
+		patchedRespStream := PatchOpenAIResponsesStreamUsageCacheWriteSplit(
+			[]byte(`{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":1351,"input_tokens_details":{"cached_tokens":0}}}}`),
+			usage1h,
+		)
+		var decodedRespStream map[string]any
+		require.NoError(t, json.Unmarshal(patchedRespStream, &decodedRespStream))
+		streamUsage := decodedRespStream["response"].(map[string]any)["usage"].(map[string]any)
+		assert.Equal(t, float64(1344), streamUsage["claude_cache_creation_1_h_tokens"])
+		assert.Equal(t, float64(1344), streamUsage["input_tokens_details"].(map[string]any)["cache_write_tokens"])
+
+		// Streaming SSE headers copied & remapped only for Kimi K3/K3.1
+		wK3 := httptest.NewRecorder()
+		cK3, _ := gin.CreateTestContext(wK3)
+		CopyCacheWriteStreamHeaders(cK3, info1h, &http.Response{Header: http.Header{
+			HeaderMshCacheWriteTokens5m: []string{"1344"},
+			HeaderMshCacheWriteTokens1h: []string{"0"},
+		}})
+		assert.Equal(t, "0", wK3.Header().Get(HeaderMshCacheWriteTokens5m))
+		assert.Equal(t, "1344", wK3.Header().Get(HeaderMshCacheWriteTokens1h))
+
+		// Non-Kimi-K3 models (e.g. kimi-k2.5, gpt-4o) must not be affected
+		for _, otherModel := range []string{"kimi-k2.5", "gpt-4o", "claude-sonnet-4-5"} {
+			otherInfo := &RelayInfo{
+				OriginModelName:        otherModel,
+				RequestedCacheWriteTTL: "1h",
+				RequestPluginRecord:    rewriteRecord,
+			}
+			otherResp := &http.Response{Header: http.Header{}}
+			otherUsage := &dto.Usage{
+				PromptTokens:        1000,
+				PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 500},
+			}
+			assert.False(t, ApplyCacheWriteHeaderUsage(otherInfo, otherResp, otherUsage), otherModel)
+			SetCacheWriteResponseHeaders(otherInfo, otherResp, otherUsage)
+			assert.Empty(t, otherResp.Header.Get(HeaderMshCacheWriteTokens5m), otherModel)
+			assert.Empty(t, otherResp.Header.Get(HeaderMshCacheWriteTokens1h), otherModel)
+
+			wOther := httptest.NewRecorder()
+			cOther, _ := gin.CreateTestContext(wOther)
+			CopyCacheWriteStreamHeaders(cOther, otherInfo, &http.Response{Header: http.Header{
+				HeaderMshCacheWriteTokens5m: []string{"500"},
+				HeaderMshCacheWriteTokens1h: []string{"0"},
+			}})
+			assert.Empty(t, wOther.Header().Get(HeaderMshCacheWriteTokens5m), otherModel)
+		}
+	})
 }

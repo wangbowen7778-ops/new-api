@@ -38,16 +38,21 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	info.ObserveResponseModel(responsesResponse.Model)
 	responseBody = rewriteSGLangResponsesCreatedAt(info, responseBody, "created_at", responsesResponse.CreatedAt)
 
+	// compute usage before flushing headers so non-streaming cache-write
+	// headers and body split fields can be attached to the response.
+	usage := &dto.Usage{}
+	service.ApplyResponsesUsage(usage, responsesResponse.Usage)
+	if relaycommon.ApplyCacheWriteHeaderUsage(info, resp, usage) {
+		responseBody = relaycommon.PatchOpenAIResponsesUsageCacheWriteSplit(responseBody, usage)
+	}
+	relaycommon.SetCacheWriteResponseHeaders(info, resp, usage)
+
 	// 写入新的 response body
 	// Model mapping disguise: rewrite the real upstream model name in the body
 	// (output text, reasoning, model field) before it reaches the client; the
 	// channel's response-model rewrite switch is honored in the same call.
 	responseBody = []byte(helper.MaskResponseText(info, string(responseBody)))
 	service.IOCopyBytesGracefully(c, resp, responseBody)
-
-	// compute usage
-	usage := &dto.Usage{}
-	service.ApplyResponsesUsage(usage, responsesResponse.Usage)
 	// Count actual tool invocations from Output (not tool declarations).
 	for _, output := range responsesResponse.Output {
 		switch output.Type {
@@ -93,6 +98,13 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			data = string(rewriteSGLangResponsesCreatedAt(info, []byte(data), "response.created_at", streamResponse.Response.CreatedAt))
 		}
 		accumulator.Observe(&streamResponse, common.StringToByteSlice(data))
+		if streamResponse.Response != nil && isResponsesTerminalEvent(streamResponse.Type) {
+			chunkUsage := &dto.Usage{}
+			service.ApplyResponsesUsage(chunkUsage, streamResponse.Response.Usage)
+			if relaycommon.ApplyCacheWriteHeaderUsage(info, resp, chunkUsage) {
+				data = string(relaycommon.PatchOpenAIResponsesStreamUsageCacheWriteSplit([]byte(data), chunkUsage))
+			}
+		}
 		// Model mapping disguise: rewrite the real upstream model name in the
 		// chunk before it is framed and written; the channel's response-model
 		// rewrite switch is honored in the same call.
@@ -108,7 +120,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
 	info.StreamStatus.RequireTerminal()
-	return accumulator.Finish(), nil
+	usage := accumulator.Finish()
+	relaycommon.ApplyCacheWriteHeaderUsage(info, resp, usage)
+	return usage, nil
 }
 
 func rewriteSGLangResponsesCreatedAt(info *relaycommon.RelayInfo, payload []byte, path string, createdAt dto.IntValue) []byte {
@@ -123,4 +137,13 @@ func rewriteSGLangResponsesCreatedAt(info *relaycommon.RelayInfo, payload []byte
 		return payload
 	}
 	return patched
+}
+
+func isResponsesTerminalEvent(eventType string) bool {
+	switch eventType {
+	case "response.completed", "response.done", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+		return true
+	default:
+		return false
+	}
 }

@@ -76,6 +76,16 @@ func StartPluginLogin(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if isChannelScopedToCreator(c) {
+		ch, err := model.GetChannelById(channelID, false)
+		if err != nil {
+			common.ApiErrorT(c, "Channel does not exist")
+			return
+		}
+		if !ensureChannelAccess(c, ch) {
+			return
+		}
+	}
 	var request pluginLoginStartRequest
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil && !errors.Is(err, io.EOF) {
 		common.ApiErrorT(c, "Invalid parameters")
@@ -98,6 +108,16 @@ func ContinuePluginLogin(c *gin.Context) {
 	channelID, ok := pluginLoginChannelID(c)
 	if !ok {
 		return
+	}
+	if isChannelScopedToCreator(c) {
+		ch, err := model.GetChannelById(channelID, false)
+		if err != nil {
+			common.ApiErrorT(c, "Channel does not exist")
+			return
+		}
+		if !ensureChannelAccess(c, ch) {
+			return
+		}
 	}
 	var request pluginLoginContinueRequest
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
@@ -141,6 +161,9 @@ func GetPluginCredentials(c *gin.Context) {
 	channel, err := model.GetChannelById(channelID, true)
 	if err != nil {
 		common.ApiErrorT(c, "Channel does not exist")
+		return
+	}
+	if !ensureChannelAccess(c, channel) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{"items": service.PluginCredentialViews(channel)})

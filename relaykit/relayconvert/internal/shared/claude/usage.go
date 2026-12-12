@@ -36,11 +36,13 @@ func UsageFromOpenAI(usage *dto.Usage) *dto.ClaudeUsage {
 		}
 	}
 	result := &dto.ClaudeUsage{
-		InputTokens:              inputTokens,
-		OutputTokens:             usage.CompletionTokens,
-		CacheCreationInputTokens: cacheCreationTokens,
-		CacheReadInputTokens:     usage.PromptTokensDetails.CachedTokens,
-		BillingUsage:             billingUsage,
+		InputTokens:                 inputTokens,
+		OutputTokens:                usage.CompletionTokens,
+		CacheCreationInputTokens:    cacheCreationTokens,
+		CacheReadInputTokens:        usage.PromptTokensDetails.CachedTokens,
+		ClaudeCacheCreation5mTokens: cacheCreation5m,
+		ClaudeCacheCreation1hTokens: cacheCreation1h,
+		BillingUsage:                billingUsage,
 	}
 	if cacheCreation5m > 0 || cacheCreation1h > 0 {
 		result.CacheCreation = &dto.ClaudeCacheCreationUsage{

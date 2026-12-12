@@ -81,6 +81,12 @@ export const overviewPage: DocPageDef = {
               'qwen-audio-3.1-tts-plus',
             ],
             [
+              '实时语音',
+              'Realtime WebSocket',
+              'wss://www.shwll.cn/v1/realtime?model={model}',
+              'qwen-audio-3.1-realtime-flash',
+            ],
+            [
               '通用模型列表',
               'OpenAI Models',
               `${BASE_URL}/v1/models`,

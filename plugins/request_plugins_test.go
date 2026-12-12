@@ -976,7 +976,7 @@ func TestAutoReasoningDefaultRules(t *testing.T) {
 }
 
 func TestBuiltInRequestPluginSamples(t *testing.T) {
-	for _, key := range []string{"auto-reasoning", "content-moderation", "image-compress", "param-override", "request-filter", "request-redact"} {
+	for _, key := range []string{"auto-reasoning", "cache-ttl-rewrite", "content-moderation", "image-compress", "param-override", "request-filter", "request-redact"} {
 		t.Run(key, func(t *testing.T) {
 			plugin, found := jsplugin.DefaultRegistry.Generation().Get(key)
 			require.True(t, found)
@@ -1415,4 +1415,84 @@ func TestContentModerationImagesAndDocuments(t *testing.T) {
 	require.NotNil(t, result.Rejected)
 	assert.Equal(t, "moderation.flagged", result.Rejected.Code)
 	assert.Equal(t, []string{`[{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}]`}, inputs)
+}
+
+func TestCacheTTLRewritePlugin(t *testing.T) {
+	cases := []struct {
+		name       string
+		config     string
+		body       string
+		wantChecks map[string]string
+		wantNoOp   bool
+	}{
+		{
+			name:   "openai prompt_cache_options 1h to 30m",
+			config: `{}`,
+			body:   `{"model":"kimi-k2.5","prompt_cache_options":{"mode":"implicit","ttl":"1h"},"messages":[{"role":"user","content":"hi"}]}`,
+			wantChecks: map[string]string{
+				"prompt_cache_options.ttl":  "30m",
+				"prompt_cache_options.mode": "implicit",
+			},
+		},
+		{
+			name:   "openai prompt_cache_retention 5m to 30m",
+			config: `{}`,
+			body:   `{"model":"kimi-k3","prompt_cache_retention":"5m","input":"hi"}`,
+			wantChecks: map[string]string{
+				"prompt_cache_retention": "30m",
+			},
+		},
+		{
+			name:   "claude cache_control top-level, system, messages, and tools",
+			config: `{}`,
+			body: `{
+				"model":"kimi-k2.5",
+				"cache_control":{"type":"ephemeral","ttl":"1h"},
+				"system":[{"type":"text","text":"sys","cache_control":{"type":"ephemeral","ttl":"5m"}}],
+				"messages":[{"role":"user","content":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral"}}]}],
+				"tools":[{"name":"search","cache_control":{"type":"ephemeral","ttl":"1H"}}]
+			}`,
+			wantChecks: map[string]string{
+				"cache_control.ttl":                      "30m",
+				"system.0.cache_control.ttl":             "30m",
+				"messages.0.content.0.cache_control.ttl": "30m",
+				"tools.0.cache_control.ttl":              "30m",
+			},
+		},
+		{
+			name:     "implicit ephemeral left untouched when rewriteDefaultCacheControl is false",
+			config:   `{"rewriteDefaultCacheControl": false}`,
+			body:     `{"model":"kimi-k2.5","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}]}`,
+			wantNoOp: true,
+		},
+		{
+			name:     "already 30m is a no-op",
+			config:   `{}`,
+			body:     `{"model":"kimi-k2.5","prompt_cache_options":{"ttl":"30m"},"messages":[{"role":"user","content":"hi"}]}`,
+			wantNoOp: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runRequestPlugin(t, "cache-ttl-rewrite", "outbound", tc.config, jsplugin.TransformRequest{Body: json.RawMessage(tc.body)})
+			assert.Equal(t, "continue", result.Action)
+			if tc.wantNoOp {
+				assert.Nil(t, result.Effects)
+				return
+			}
+			require.NotNil(t, result.Effects)
+			patched, _ := applyEffects(t, tc.body, result)
+			for path, want := range tc.wantChecks {
+				assert.Equal(t, want, gjson.Get(patched, path).String(), path)
+			}
+		})
+	}
+
+	t.Run("rejects blank targetTtl", func(t *testing.T) {
+		plugin, found := jsplugin.DefaultRegistry.Generation().Get("cache-ttl-rewrite")
+		require.True(t, found)
+		_, err := plugin.ValidateConfig(json.RawMessage(`{"targetTtl":"   "}`))
+		require.Error(t, err)
+	})
 }

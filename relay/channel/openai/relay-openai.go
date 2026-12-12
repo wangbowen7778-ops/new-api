@@ -181,18 +181,22 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 	}
 
-	if info.RelayFormat == types.RelayFormatOpenAI {
-		if shouldSendLastResp {
-			_ = sendStreamData(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent)
-		}
-	}
-
 	if !containStreamUsage {
 		usage = service.ResponseText2Usage(c, responseTextBuilder.String(), info.UpstreamModelName, info.GetEstimatePromptTokens())
 		usage.CompletionTokens += toolCount * 7
 	}
 
 	applyUsagePostProcessing(info, usage, common.StringToByteSlice(usageFrame))
+	cacheSplitApplied := relaycommon.ApplyCacheWriteHeaderUsage(info, resp, usage)
+
+	if info.RelayFormat == types.RelayFormatOpenAI {
+		if shouldSendLastResp {
+			if cacheSplitApplied {
+				lastStreamData = string(relaycommon.PatchOpenAIUsageCacheWriteSplit([]byte(lastStreamData), usage))
+			}
+			_ = sendStreamData(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent)
+		}
+	}
 
 	for _, name := range streamFunctionCallNames {
 		info.CountBillableToolCall(dto.BuildInCallFunctionCall, name)
@@ -336,6 +340,8 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	}
 
 	applyUsagePostProcessing(info, &simpleResponse.Usage, responseBody)
+	cacheSplitApplied := relaycommon.ApplyCacheWriteHeaderUsage(info, resp, &simpleResponse.Usage)
+	relaycommon.SetCacheWriteResponseHeaders(info, resp, &simpleResponse.Usage)
 
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
@@ -348,6 +354,8 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			if err != nil {
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
+		} else if cacheSplitApplied && !forceFormat {
+			responseBody = relaycommon.PatchOpenAIUsageCacheWriteSplit(responseBody, &simpleResponse.Usage)
 		}
 		if forceFormat {
 			responseBody, err = common.Marshal(simpleResponse)

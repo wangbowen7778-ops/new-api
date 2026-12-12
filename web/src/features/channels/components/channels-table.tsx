@@ -48,6 +48,7 @@ import {
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { hasPermission } from '@/lib/admin-permissions'
+import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -330,7 +331,9 @@ export function ChannelsTable() {
     (idSort ? 'id' : 'priority')) as ChannelSortBy
   const sortDesc = sorting[0]?.desc ?? true
   const [reorderEnabled, setReorderEnabled] = useState(false)
+  const isAdmin = (user?.role ?? ROLE.GUEST) >= ROLE.ADMIN
   const canReorder =
+    isAdmin &&
     sortField === 'priority' &&
     !enableTagMode &&
     hasPermission(user, 'channel', 'write')
@@ -369,7 +372,9 @@ export function ChannelsTable() {
   let dragReason: 'sort' | 'tag' | 'permission' | 'busy' | null = null
   if (sortField !== 'priority') dragReason = 'sort'
   else if (enableTagMode) dragReason = 'tag'
-  else if (!hasPermission(user, 'channel', 'write')) dragReason = 'permission'
+  else if (!isAdmin || !hasPermission(user, 'channel', 'write')) {
+    dragReason = 'permission'
+  }
   else if (priorityOrder.saving || isFetching) dragReason = 'busy'
 
   const dragControls = useMemo(

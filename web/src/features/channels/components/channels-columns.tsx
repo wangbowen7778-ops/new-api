@@ -54,11 +54,13 @@ import {
 } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ROLE } from '@/lib/roles'
 import {
   createServerError,
   translateServerText,
 } from '@/lib/server-error-message'
 import { truncateText } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getCodexUsage, updateChannelBalance } from '../api'
 import {
@@ -195,6 +197,10 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
  * Priority cell component with inline editing
  */
 function PriorityCell({ channel }: { channel: Channel }) {
+  const userRole = useAuthStore((s) => s.auth.user?.role ?? ROLE.GUEST)
+  if (userRole < ROLE.ADMIN) {
+    return <span className='text-sm tabular-nums'>{channel.priority ?? 0}</span>
+  }
   if (isTagAggregateRow(channel)) {
     return <TagPriorityCell channel={channel} />
   }
@@ -284,6 +290,10 @@ function ChannelFieldCell({
  * Weight cell component with inline editing
  */
 function WeightCell({ channel }: { channel: Channel }) {
+  const userRole = useAuthStore((s) => s.auth.user?.role ?? ROLE.GUEST)
+  if (userRole < ROLE.ADMIN) {
+    return <span className='text-sm tabular-nums'>{channel.weight ?? 0}</span>
+  }
   if (isTagAggregateRow(channel)) {
     return <TagWeightCell channel={channel} />
   }

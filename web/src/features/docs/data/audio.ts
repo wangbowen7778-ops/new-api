@@ -20,6 +20,8 @@ import type { DocPageDef } from '../types'
 import { BASE_URL } from './overview'
 
 const TTS_ENDPOINT = `${BASE_URL}/tts/api/v1/services/aigc/multimodal-generation/generation`
+const REALTIME_WS_ENDPOINT =
+  'wss://www.shwll.cn/v1/realtime?model=qwen-audio-3.1-realtime-flash'
 
 export const audioTtsPage: DocPageDef = {
   id: 'audio-tts',
@@ -48,11 +50,6 @@ export const audioTtsPage: DocPageDef = {
           name: 'Content-Type',
           value: 'application/json',
           description: 'JSON 请求体',
-        },
-        {
-          name: 'X-DashScope-SSE',
-          value: 'enable',
-          description: '可选，仅在需要流式 SSE 分片返回音频时携带',
         },
       ],
       scenarios: [
@@ -150,35 +147,30 @@ if (audioUrl) {
             },
           ],
           responseExample: `{
-  "request_id": "8a72c5e0-1b23-4d56-9f01-xxxxxx",
   "output": {
-    "finish_reason": "stop",
     "audio": {
-      "url": "https://dashscope-result.oss-cn-beijing.aliyuncs.com/.../audio.wav",
-      "id": "audio_0192837465",
-      "expires_at": 1765086400
+      "expires_at": 1796814107,
+      "id": "audio_20dec20e-a62c-9fd1-b37f-0ef4b5445713",
+      "url": "http://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/.../audio.wav?Expires=..."
     }
   },
-  "usage": {
-    "characters": 18
-  }
+  "request_id": "task_g1TSFCBENKOV8ZQM6ywfYvY7YV7Gjm9Y"
 }`,
         },
         {
           id: 'qwen-tts-instruction',
-          title: '指令控制与流式输出（SSE）',
+          title: '指令控制（语气 / 风格 / 方言）',
           description:
-            '通过 input.instruction 用自然语言控制语气、情感或方言；添加请求头 X-DashScope-SSE: enable 可开启流式分片返回。',
-          badge: '指令控制 / SSE',
+            '通过 input.instruction 用自然语言控制说话语气、情感或方言；接口同步返回 JSON 中的 output.audio.url（如需低延迟实时流式语音，请使用「实时语音对话」WebSocket 接口）。',
+          badge: '指令控制',
           snippets: [
             {
-              id: 'tts-sse-curl',
+              id: 'tts-inst-curl',
               label: 'cURL',
               language: 'curl',
-              code: `curl --no-buffer --location '${TTS_ENDPOINT}' \\
+              code: `curl --location '${TTS_ENDPOINT}' \\
     -H "Authorization: Bearer sk-你的令牌" \\
     -H 'Content-Type: application/json' \\
-    -H 'X-DashScope-SSE: enable' \\
     -d '{
     "model": "qwen-audio-3.1-tts-plus",
     "input": {
@@ -191,7 +183,7 @@ if (audioUrl) {
 }'`,
             },
             {
-              id: 'tts-sse-python',
+              id: 'tts-inst-python',
               label: 'Python',
               language: 'python',
               code: `import requests
@@ -201,7 +193,6 @@ resp = requests.post(
     headers={
         "Authorization": "Bearer sk-你的令牌",
         "Content-Type": "application/json",
-        "X-DashScope-SSE": "enable",
     },
     json={
         "model": "qwen-audio-3.1-tts-plus",
@@ -213,16 +204,14 @@ resp = requests.post(
             "sample_rate": 24000,
         },
     },
-    stream=True,
     timeout=60,
 )
 resp.raise_for_status()
-for line in resp.iter_lines(decode_unicode=True):
-    if line:
-        print(line)`,
+audio_url = resp.json()["output"]["audio"]["url"]
+print("Audio URL:", audio_url)`,
             },
             {
-              id: 'tts-sse-node',
+              id: 'tts-inst-node',
               label: 'Node.js',
               language: 'nodejs',
               code: `const resp = await fetch('${TTS_ENDPOINT}', {
@@ -230,7 +219,6 @@ for line in resp.iter_lines(decode_unicode=True):
   headers: {
     Authorization: 'Bearer sk-你的令牌',
     'Content-Type': 'application/json',
-    'X-DashScope-SSE': 'enable',
   },
   body: JSON.stringify({
     model: 'qwen-audio-3.1-tts-plus',
@@ -244,9 +232,8 @@ for line in resp.iter_lines(decode_unicode=True):
   }),
 })
 
-for await (const chunk of resp.body ?? []) {
-  process.stdout.write(new TextDecoder().decode(chunk))
-}`,
+const data = await resp.json()
+console.log('Audio URL:', data.output?.audio?.url)`,
             },
           ],
         },
@@ -335,6 +322,347 @@ for await (const chunk of resp.body ?? []) {
           items: [
             '音色不可跨模型混用：qwen-audio-3.1-tts-plus 仅支持上表 3.1 专属音色或对应的声音复刻 ID，传入旧版 qwen3-tts-flash 的 Cherry 等音色会直接报错。',
             '返回的 output.audio.url 为临时签名链接，建议下载后转存到业务存储中。',
+          ],
+        },
+      ],
+    },
+  ],
+}
+
+export const audioRealtimePage: DocPageDef = {
+  id: 'audio-realtime',
+  category: 'audio',
+  title: '实时语音对话 (Realtime WebSocket)',
+  subtitle:
+    '基于 WebSocket 双向事件流接入 qwen-audio-3.1-realtime-flash，实现低延迟全双工实时语音交互、实时音频推流与文本/音频同步输出。',
+  badge: 'qwen-audio-3.1-realtime-flash',
+  models: ['qwen-audio-3.1-realtime-flash'],
+  sections: [
+    {
+      id: 'qwen-realtime-ws',
+      title: '建立 WebSocket 实时语音连接',
+      summary:
+        '通过查询参数 ?model= 指定实时语音模型，握手阶段携带 Authorization: Bearer sk-你的令牌。连接建立后即可收发 JSON 事件进行全双工对话。',
+      method: 'GET',
+      endpoint: REALTIME_WS_ENDPOINT,
+      protocolTag: 'Realtime WebSocket',
+      headers: [
+        {
+          name: 'Authorization',
+          value: 'Bearer sk-你的令牌',
+          description: '必填，在 WebSocket 握手请求头中传入平台 API Key',
+        },
+        {
+          name: 'Upgrade / Connection',
+          value: 'websocket / Upgrade',
+          description: '标准 WebSocket 协议升级头（客户端库自动附加）',
+        },
+      ],
+      scenarios: [
+        {
+          id: 'realtime-text-to-audio',
+          title: '场景一：文本触发实时语音回复',
+          description:
+            '连接后发送 session.update 配置输出模态（text + audio），再发送 conversation.item.create 与 response.create，即可流式接收音频分片（PCM Base64）与同步转写文本。',
+          badge: '快速验证',
+          snippets: [
+            {
+              id: 'realtime-py',
+              label: 'Python',
+              language: 'python',
+              code: `import asyncio
+import base64
+import json
+import websockets
+
+URL = "${REALTIME_WS_ENDPOINT}"
+API_KEY = "sk-你的令牌"
+
+async def main():
+    headers = {"Authorization": f"Bearer {API_KEY}"}
+    audio_chunks = []
+
+    async with websockets.connect(URL, additional_headers=headers) as ws:
+        # 1. 配置会话（同时输出文本与语音）
+        await ws.send(json.dumps({
+            "type": "session.update",
+            "session": {
+                "modalities": ["text", "audio"],
+                "instructions": "请用简短自然的一句话回答。",
+            },
+        }, ensure_ascii=False))
+
+        # 2. 发送用户消息并触发生成
+        await ws.send(json.dumps({
+            "type": "conversation.item.create",
+            "item": {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "你好，请用一句话简单介绍一下你自己。"}],
+            },
+        }, ensure_ascii=False))
+        await ws.send(json.dumps({"type": "response.create"}))
+
+        # 3. 接收实时音频分片、字幕与用量统计
+        async for raw in ws:
+            event = json.loads(raw)
+            etype = event.get("type")
+            if etype == "response.audio.delta":
+                audio_chunks.append(base64.b64decode(event["delta"]))
+            elif etype == "response.audio_transcript.delta":
+                print(event.get("delta", ""), end="", flush=True)
+            elif etype == "response.done":
+                print("\\nUsage:", json.dumps(event.get("response", {}).get("usage"), ensure_ascii=False))
+                break
+            elif etype == "error":
+                print("Error:", event)
+                break
+
+    if audio_chunks:
+        with open("reply.pcm", "wb") as f:
+            f.write(b"".join(audio_chunks))
+        print("Saved PCM audio to reply.pcm")
+
+asyncio.run(main())`,
+            },
+            {
+              id: 'realtime-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `import fs from 'node:fs/promises'
+import WebSocket from 'ws'
+
+const ws = new WebSocket('${REALTIME_WS_ENDPOINT}', {
+  headers: { Authorization: 'Bearer sk-你的令牌' },
+})
+
+const audioChunks = []
+
+ws.on('open', () => {
+  ws.send(JSON.stringify({
+    type: 'session.update',
+    session: {
+      modalities: ['text', 'audio'],
+      instructions: '请用简短自然的一句话回答。',
+    },
+  }))
+  ws.send(JSON.stringify({
+    type: 'conversation.item.create',
+    item: {
+      type: 'message',
+      role: 'user',
+      content: [{ type: 'input_text', text: '你好，请用一句话简单介绍一下你自己。' }],
+    },
+  }))
+  ws.send(JSON.stringify({ type: 'response.create' }))
+})
+
+ws.on('message', async (raw) => {
+  const event = JSON.parse(raw.toString())
+  if (event.type === 'response.audio.delta' && event.delta) {
+    audioChunks.push(Buffer.from(event.delta, 'base64'))
+  } else if (event.type === 'response.audio_transcript.delta') {
+    process.stdout.write(event.delta ?? '')
+  } else if (event.type === 'response.done') {
+    console.log('\\nUsage:', JSON.stringify(event.response?.usage))
+    if (audioChunks.length > 0) {
+      await fs.writeFile('reply.pcm', Buffer.concat(audioChunks))
+    }
+    ws.close()
+  } else if (event.type === 'error') {
+    console.error('Error:', event)
+    ws.close()
+  }
+})`,
+            },
+            {
+              id: 'realtime-cli',
+              label: 'websocat (CLI)',
+              language: 'bash',
+              code: `# 使用 websocat 建立交互式 WebSocket 会话
+websocat -H="Authorization: Bearer sk-你的令牌" \\
+  "${REALTIME_WS_ENDPOINT}"
+
+# 连接成功后，依次粘贴以下 JSON 回车发送：
+{"type":"session.update","session":{"modalities":["text","audio"]}}
+{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"你好，请自我介绍"}]}}
+{"type":"response.create"}`,
+            },
+          ],
+          responseExample: `{
+  "type": "response.done",
+  "response": {
+    "id": "resp_0192837465",
+    "status": "completed",
+    "usage": {
+      "total_tokens": 119,
+      "input_tokens": 30,
+      "output_tokens": 89,
+      "input_tokens_details": {
+        "text_tokens": 30
+      },
+      "output_tokens_details": {
+        "text_tokens": 19,
+        "audio_tokens": 70
+      }
+    }
+  }
+}`,
+        },
+        {
+          id: 'realtime-audio-stream',
+          title: '场景二：实时语音推流对话（麦克风 / PCM 音频输入）',
+          description:
+            '将本地或麦克风采集的 PCM 音频（16kHz / 单声道 / 16-bit）按块 Base64 编码后，通过 input_audio_buffer.append 持续推送，再发送 commit 与 response.create 触发模型回复。',
+          badge: '语音输入',
+          snippets: [
+            {
+              id: 'realtime-audio-py',
+              label: 'Python',
+              language: 'python',
+              code: `import asyncio
+import base64
+import json
+import websockets
+
+URL = "${REALTIME_WS_ENDPOINT}"
+API_KEY = "sk-你的令牌"
+
+async def stream_audio(pcm_path: str):
+    headers = {"Authorization": f"Bearer {API_KEY}"}
+    async with websockets.connect(URL, additional_headers=headers) as ws:
+        await ws.send(json.dumps({
+            "type": "session.update",
+            "session": {
+                "modalities": ["text", "audio"],
+                "input_audio_format": "pcm16",
+                "output_audio_format": "pcm16",
+            },
+        }))
+
+        # 分块推送 PCM 音频（每块 3200 字节 ≈ 100ms @ 16kHz 16-bit 单声道）
+        with open(pcm_path, "rb") as f:
+            while chunk := f.read(3200):
+                await ws.send(json.dumps({
+                    "type": "input_audio_buffer.append",
+                    "audio": base64.b64encode(chunk).decode("ascii"),
+                }))
+                await asyncio.sleep(0.05)
+
+        await ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
+        await ws.send(json.dumps({"type": "response.create"}))
+
+        async for raw in ws:
+            event = json.loads(raw)
+            if event.get("type") == "response.audio_transcript.delta":
+                print(event.get("delta", ""), end="", flush=True)
+            elif event.get("type") == "response.done":
+                print("\\nDone:", event.get("response", {}).get("usage"))
+                break
+
+asyncio.run(stream_audio("input_16k.pcm"))`,
+            },
+            {
+              id: 'realtime-audio-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `import fs from 'node:fs'
+import WebSocket from 'ws'
+
+const ws = new WebSocket('${REALTIME_WS_ENDPOINT}', {
+  headers: { Authorization: 'Bearer sk-你的令牌' },
+})
+
+ws.on('open', async () => {
+  ws.send(JSON.stringify({
+    type: 'session.update',
+    session: {
+      modalities: ['text', 'audio'],
+      input_audio_format: 'pcm16',
+      output_audio_format: 'pcm16',
+    },
+  }))
+
+  const stream = fs.createReadStream('./input_16k.pcm', { highWaterMark: 3200 })
+  for await (const chunk of stream) {
+    ws.send(JSON.stringify({
+      type: 'input_audio_buffer.append',
+      audio: chunk.toString('base64'),
+    }))
+  }
+
+  ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
+  ws.send(JSON.stringify({ type: 'response.create' }))
+})
+
+ws.on('message', (raw) => {
+  const event = JSON.parse(raw.toString())
+  if (event.type === 'response.audio_transcript.delta') {
+    process.stdout.write(event.delta ?? '')
+  } else if (event.type === 'response.done') {
+    console.log('\\nDone:', event.response?.usage)
+    ws.close()
+  }
+})`,
+            },
+          ],
+        },
+      ],
+      extraTables: [
+        {
+          title: '常用 WebSocket 事件一览',
+          columns: ['事件类型', '方向', '说明'],
+          rows: [
+            [
+              'session.update',
+              '客户端 → 服务端',
+              '更新会话参数（modalities、instructions、音色与音频格式）',
+            ],
+            [
+              'input_audio_buffer.append',
+              '客户端 → 服务端',
+              '追加 Base64 编码的 PCM 实时音频输入分片',
+            ],
+            [
+              'input_audio_buffer.commit',
+              '客户端 → 服务端',
+              '提交当前音频缓冲并结束本轮语音输入（非 VAD 模式必填）',
+            ],
+            [
+              'conversation.item.create',
+              '客户端 → 服务端',
+              '插入文本或音频对话消息条目',
+            ],
+            [
+              'response.create',
+              '客户端 → 服务端',
+              '触发模型生成回复（文本 / 实时语音）',
+            ],
+            [
+              'response.audio.delta',
+              '服务端 → 客户端',
+              '实时下发的 Base64 PCM 音频分片',
+            ],
+            [
+              'response.audio_transcript.delta',
+              '服务端 → 客户端',
+              '实时下发的语音回复对应字幕文本增量',
+            ],
+            [
+              'response.done',
+              '服务端 → 客户端',
+              '本轮回复完成，携带 input_tokens_details / output_tokens_details 计费用量',
+            ],
+          ],
+        },
+      ],
+      callouts: [
+        {
+          tone: 'info',
+          title: '计费与连接说明',
+          items: [
+            '按实际消耗的文本输入/输出 Token 与音频输入/输出 Token 分项计费，每轮 response.done 返回精确用量明细。',
+            '长连接保持期间若长时间无交互可能触发空闲断开，建议客户端实现断线重连并在重连后重新发送 session.update。',
           ],
         },
       ],

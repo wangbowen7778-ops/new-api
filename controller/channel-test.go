@@ -901,6 +901,9 @@ func TestChannel(c *gin.Context) {
 			return
 		}
 	}
+	if !ensureChannelAccess(c, channel) {
+		return
+	}
 	//defer func() {
 	//	if channel.ChannelInfo.IsMultiKey {
 	//		go func() { _ = channel.SaveChannelInfo() }()

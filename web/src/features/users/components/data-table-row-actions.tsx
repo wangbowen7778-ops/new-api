@@ -67,6 +67,7 @@ const MANAGE_ACTION_TITLES: Record<AdminUserManageAction, string> = {
   disable: 'Verify to disable user',
   enable: 'Verify to enable user',
   promote: 'Verify to promote user',
+  promote_channel_admin: 'Verify to promote to channel manager',
   demote: 'Verify to demote user',
 }
 
@@ -185,6 +186,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   }
 
   const isDisabled = user.status === USER_STATUS.DISABLED
+  const isChannelAdmin = user.role === USER_ROLE.CHANNEL_ADMIN
   const isAdmin = user.role >= USER_ROLE.ADMIN
   const isRoot = user.role === USER_ROLE.ROOT
 
@@ -233,11 +235,22 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuItem>
         )}
 
-        {isAdmin && !isRoot && (
+        {(isAdmin || isChannelAdmin) && !isRoot && (
           <DropdownMenuItem onClick={() => handleManage('demote')}>
             {t('Demote')}
             <DropdownMenuShortcut>
               <ArrowDown size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+
+        {!isAdmin && !isChannelAdmin && (
+          <DropdownMenuItem
+            onClick={() => handleManage('promote_channel_admin')}
+          >
+            {t('Set as Channel Manager')}
+            <DropdownMenuShortcut>
+              <ArrowUp size={16} />
             </DropdownMenuShortcut>
           </DropdownMenuItem>
         )}

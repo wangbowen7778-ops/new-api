@@ -542,6 +542,18 @@ func calculateUserPermissions(userRole int) map[string]any {
 				"setting": false, // 管理员不能访问系统设置
 			},
 		}
+	} else if userRole == common.RoleChannelAdmin {
+		// 渠道管理员可以设置边栏，管理员区域仅包含渠道管理
+		permissions["sidebar_settings"] = true
+		permissions["sidebar_modules"] = map[string]any{
+			"admin": map[string]any{
+				"channel":    true,
+				"models":     false,
+				"redemption": false,
+				"user":       false,
+				"setting":    false,
+			},
+		}
 	} else {
 		// 普通用户只能设置个人功能，不包含管理员区域
 		permissions["sidebar_settings"] = true
@@ -601,6 +613,16 @@ func generateDefaultSidebarConfig(userRole int) string {
 			"redemption": true,
 			"user":       true,
 			"setting":    true,
+		}
+	} else if userRole == common.RoleChannelAdmin {
+		// 渠道管理员仅可访问管理员区域中的渠道管理
+		defaultConfig["admin"] = map[string]any{
+			"enabled":    true,
+			"channel":    true,
+			"models":     false,
+			"redemption": false,
+			"user":       false,
+			"setting":    false,
 		}
 	}
 	// 普通用户不包含admin区域
@@ -1022,8 +1044,8 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 	auditParams := map[string]any{"role": user.Role}
-	// Creating an administrator grants privilege just like promoting one.
-	if user.Role >= common.RoleAdminUser {
+	// Creating a privileged user grants elevated access just like promoting one.
+	if user.Role >= common.RoleChannelAdmin {
 		authorization := requireAdminUserProof(c, service.VerificationScopeAdminUserCreate, service.AdminUserCreateContext{Role: user.Role})
 		if authorization == nil {
 			return
@@ -1157,6 +1179,12 @@ func ManageUser(c *gin.Context) {
 			"message": "",
 		})
 		return
+	case "promote_channel_admin":
+		if user.Role >= common.RoleChannelAdmin {
+			common.ApiErrorT(c, "This user is already a channel manager or higher")
+			return
+		}
+		user.Role = common.RoleChannelAdmin
 	case "promote":
 		if myRole != common.RoleRootUser {
 			common.ApiErrorT(c, "Regular administrators cannot promote other users to administrator")

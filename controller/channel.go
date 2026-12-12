@@ -177,8 +177,11 @@ func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
 	return query
 }
 
-func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm.DB {
+func buildChannelListQuery(group string, statusFilter int, typeFilter int, ownerID int) *gorm.DB {
 	query := model.DB.Model(&model.Channel{})
+	if ownerID > 0 {
+		query = query.Where("creator_id = ?", ownerID)
+	}
 	query = model.ApplyChannelGroupFilter(query, group)
 	query = applyChannelStatusFilter(query, statusFilter)
 	if typeFilter >= 0 {
@@ -239,16 +242,17 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 
+	ownerID := channelOwnerID(c)
 	var total int64
 
 	if enableTagMode {
-		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter, ownerID), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 		if err != nil {
 			common.SysError(common.LogText("failed to get paginated tags: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to fetch tags. Please try again later")
 			return
 		}
-		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter))
+		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter, ownerID))
 		if err != nil {
 			common.SysError(common.LogText("failed to count tags: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to count tags. Please try again later")
@@ -259,7 +263,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter, ownerID).Where("tag = ?", *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -270,13 +274,13 @@ func GetAllChannels(c *gin.Context) {
 			channelData = append(channelData, tagChannels...)
 		}
 	} else {
-		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter).Count(&total).Error; err != nil {
+		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter, ownerID).Count(&total).Error; err != nil {
 			common.SysError(common.LogText("failed to count channels: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to count channels. Please try again later")
 			return
 		}
 
-		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter)).
+		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter, ownerID)).
 			Limit(pageInfo.GetPageSize()).
 			Offset(pageInfo.GetStartIdx()).
 			Omit("key").
@@ -292,7 +296,7 @@ func GetAllChannels(c *gin.Context) {
 		clearChannelInfo(datum)
 	}
 
-	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
+	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1, ownerID)
 	var results []struct {
 		Type  int64
 		Count int64
@@ -362,6 +366,9 @@ func FetchUpstreamModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if !ensureChannelAccess(c, channel) {
+		return
+	}
 
 	ids, err := fetchChannelUpstreamModelIDs(channel)
 	if err != nil {
@@ -401,9 +408,10 @@ func SearchChannels(c *gin.Context) {
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
 	sortOptions := model.NewChannelSortOptions(c.Query("sort_by"), c.Query("sort_order"), idSort)
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
+	ownerID := channelOwnerID(c)
 	channelData := make([]*model.Channel, 0)
 	if enableTagMode {
-		tags, err := model.SearchTags(keyword, group, modelKeyword, idSort)
+		tags, err := model.SearchTagsByCreator(keyword, group, modelKeyword, ownerID, idSort)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -411,7 +419,7 @@ func SearchChannels(c *gin.Context) {
 		for _, tag := range tags {
 			if tag != nil && *tag != "" {
 				var tagChannels []*model.Channel
-				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
+				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1, ownerID).Where("tag = ?", *tag)).
 					Omit("key").
 					Find(&tagChannels).Error
 				if err != nil {
@@ -422,7 +430,7 @@ func SearchChannels(c *gin.Context) {
 			}
 		}
 	} else {
-		channels, err := model.SearchChannels(keyword, group, modelKeyword, idSort, sortOptions)
+		channels, err := model.SearchChannelsByCreator(keyword, group, modelKeyword, ownerID, idSort, sortOptions)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -508,6 +516,9 @@ func GetChannel(c *gin.Context) {
 	channel, err := model.GetChannelById(id, false)
 	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if !ensureChannelAccess(c, channel) {
 		return
 	}
 	if channel != nil {
@@ -752,6 +763,17 @@ func RefreshCodexChannelCredential(c *gin.Context) {
 		return
 	}
 
+	if isChannelScopedToCreator(c) {
+		ch, err := model.GetChannelById(channelId, false)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if !ensureChannelAccess(c, ch) {
+			return
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 
@@ -859,7 +881,18 @@ func AddChannel(c *gin.Context) {
 		return
 	}
 
+	if isChannelScopedToCreator(c) {
+		if (addChannelRequest.Channel.Priority != nil && *addChannelRequest.Channel.Priority != 0) ||
+			(addChannelRequest.Channel.Weight != nil && *addChannelRequest.Channel.Weight != 0) {
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+			return
+		}
+		addChannelRequest.Channel.Priority = nil
+		addChannelRequest.Channel.Weight = nil
+	}
+
 	addChannelRequest.Channel.CreatedTime = common.GetTimestamp()
+	addChannelRequest.Channel.CreatorId = c.GetInt("id")
 	keys := make([]string, 0)
 	inputIndices := make([]int, 0)
 	switch addChannelRequest.Mode {
@@ -980,9 +1013,16 @@ func DeleteChannel(c *gin.Context) {
 	channelLookupFailed := false
 	existing, err := model.GetChannelById(id, true)
 	if err == nil && existing != nil {
+		if !ensureChannelAccess(c, existing) {
+			return
+		}
 		channelName = existing.Name
 		channelProxy = existing.GetSetting().Proxy
 	} else {
+		if isChannelScopedToCreator(c) {
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+			return
+		}
 		channelLookupFailed = true
 	}
 	channel := model.Channel{Id: id}
@@ -1013,20 +1053,27 @@ func DeleteChannel(c *gin.Context) {
 }
 
 func DeleteDisabledChannel(c *gin.Context) {
+	ownerID := channelOwnerID(c)
 	var ids []int
-	if err := model.DB.Model(&model.Channel{}).
-		Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).
-		Pluck("id", &ids).Error; err != nil {
+	idsQuery := model.DB.Model(&model.Channel{}).
+		Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled)
+	if ownerID > 0 {
+		idsQuery = idsQuery.Where("creator_id = ?", ownerID)
+	}
+	if err := idsQuery.Pluck("id", &ids).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	var revoked []*model.Channel
-	if err := model.DB.Where("(status = ? or status = ?) AND type = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled, constant.ChannelTypeTaskPlugin).
-		Find(&revoked).Error; err != nil {
+	revokedQuery := model.DB.Where("(status = ? or status = ?) AND type = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled, constant.ChannelTypeTaskPlugin)
+	if ownerID > 0 {
+		revokedQuery = revokedQuery.Where("creator_id = ?", ownerID)
+	}
+	if err := revokedQuery.Find(&revoked).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	rows, err := model.DeleteDisabledChannel()
+	rows, err := model.DeleteDisabledChannelsByCreator(ownerID)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1067,13 +1114,14 @@ func DisableTagChannels(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	channels, err := model.GetChannelsByTag(channelTag.Tag, false, false)
+	ownerID := channelOwnerID(c)
+	channels, err := model.GetChannelsByTagAndCreator(channelTag.Tag, ownerID, false, false)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	ids := channelIDsFromChannels(channels)
-	err = model.DisableChannelByTag(channelTag.Tag)
+	err = model.DisableChannelByTagAndCreator(channelTag.Tag, ownerID)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1097,7 +1145,7 @@ func EnableTagChannels(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	err = model.EnableChannelByTag(channelTag.Tag)
+	err = model.EnableChannelByTagAndCreator(channelTag.Tag, channelOwnerID(c))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1124,6 +1172,10 @@ func EditTagChannels(c *gin.Context) {
 		common.ApiErrorT(c, "Tag cannot be empty")
 		return
 	}
+	if isChannelScopedToCreator(c) && (channelTag.Priority != nil || channelTag.Weight != nil) {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+		return
+	}
 	if (channelTag.ParamOverride != nil || channelTag.HeaderOverride != nil) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
@@ -1145,7 +1197,7 @@ func EditTagChannels(c *gin.Context) {
 		}
 		channelTag.HeaderOverride = common.GetPointer[string](trimmed)
 	}
-	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.Priority, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
+	err = model.EditChannelByTagAndCreator(channelTag.Tag, channelOwnerID(c), channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.Priority, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1171,6 +1223,9 @@ func DeleteChannelBatch(c *gin.Context) {
 	err := c.ShouldBindJSON(&channelBatch)
 	if err != nil || len(channelBatch.Ids) == 0 {
 		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	if !ensureChannelIDsAccess(c, channelBatch.Ids) {
 		return
 	}
 	var revoked []*model.Channel
@@ -1258,6 +1313,21 @@ func UpdateChannel(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if !ensureChannelAccess(c, originChannel) {
+		return
+	}
+	if isChannelScopedToCreator(c) {
+		if _, ok := requestData["priority"]; ok && channel.GetPriority() != originChannel.GetPriority() {
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+			return
+		}
+		if _, ok := requestData["weight"]; ok && channel.GetWeight() != originChannel.GetWeight() {
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+			return
+		}
+		channel.Priority = originChannel.Priority
+		channel.Weight = originChannel.Weight
 	}
 	originProxy := originChannel.GetSetting().Proxy
 	proxyChanged := false
@@ -1499,6 +1569,16 @@ func UpdateChannelStatus(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	if isChannelScopedToCreator(c) {
+		ch, err := model.GetChannelById(id, false)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if !ensureChannelAccess(c, ch) {
+			return
+		}
+	}
 	changed := model.UpdateChannelStatus(id, "", req.Status, "manual operation")
 	if changed {
 		model.InitChannelCache()
@@ -1522,6 +1602,9 @@ func BatchUpdateChannelStatus(c *gin.Context) {
 	req := ChannelStatusBatchRequest{}
 	if err := c.ShouldBindJSON(&req); err != nil || len(req.Ids) == 0 || !isManageableChannelStatus(req.Status) {
 		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	if !ensureChannelIDsAccess(c, req.Ids) {
 		return
 	}
 	changedCount := 0
@@ -1702,6 +1785,17 @@ func FetchModels(c *gin.Context) {
 		return
 	}
 
+	if req.ChannelID > 0 && isChannelScopedToCreator(c) {
+		savedChannel, err := model.GetChannelById(req.ChannelID, false)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if !ensureChannelAccess(c, savedChannel) {
+			return
+		}
+	}
+
 	var channel *model.Channel
 	if req.Type == constant.ChannelTypeAdvancedCustom || req.ChannelID > 0 {
 		var err error
@@ -1755,6 +1849,9 @@ func BatchSetChannelTag(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	if !ensureChannelIDsAccess(c, channelBatch.Ids) {
+		return
+	}
 	err = model.BatchSetChannelTag(channelBatch.Ids, channelBatch.Tag)
 	if err != nil {
 		common.ApiError(c, err)
@@ -1779,7 +1876,7 @@ func GetTagModels(c *gin.Context) {
 		return
 	}
 
-	channels, err := model.GetChannelsByTag(tag, false, false) // idSort=false, selectAll=false
+	channels, err := model.GetChannelsByTagAndCreator(tag, channelOwnerID(c), false, false) // idSort=false, selectAll=false
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
@@ -1838,6 +1935,9 @@ func CopyChannel(c *gin.Context) {
 		common.ApiErrorT(c, "Failed to fetch channel. Please try again later")
 		return
 	}
+	if !ensureChannelAccess(c, origin) {
+		return
+	}
 	if (origin.Type == constant.ChannelTypeTaskPlugin || len(origin.GetSetting().TaskPluginBindings()) > 0) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "task plugin channels require the task_plugin.bind permission"})
@@ -1847,7 +1947,12 @@ func CopyChannel(c *gin.Context) {
 	// clone channel
 	clone := *origin // shallow copy is sufficient as we will overwrite primitives
 	clone.Id = 0     // let DB auto-generate
+	clone.CreatorId = c.GetInt("id")
 	clone.CreatedTime = common.GetTimestamp()
+	if isChannelScopedToCreator(c) {
+		clone.Priority = nil
+		clone.Weight = nil
+	}
 	clone.Name = origin.Name + suffix
 	clone.TestTime = 0
 	clone.ResponseTime = 0
@@ -1928,6 +2033,9 @@ func ManageMultiKeys(c *gin.Context) {
 	channel, err := model.GetChannelById(request.ChannelId, true)
 	if err != nil {
 		common.ApiErrorT(c, "Channel does not exist")
+		return
+	}
+	if !ensureChannelAccess(c, channel) {
 		return
 	}
 
@@ -2390,6 +2498,9 @@ func OllamaPullModel(c *gin.Context) {
 		})
 		return
 	}
+	if !ensureChannelAccess(c, channel) {
+		return
+	}
 
 	// 检查是否是 Ollama 渠道
 	if channel.Type != constant.ChannelTypeOllama {
@@ -2451,6 +2562,9 @@ func OllamaPullModelStream(c *gin.Context) {
 			"success": false,
 			"message": "Channel not found",
 		})
+		return
+	}
+	if !ensureChannelAccess(c, channel) {
 		return
 	}
 
@@ -2535,6 +2649,9 @@ func OllamaDeleteModel(c *gin.Context) {
 		})
 		return
 	}
+	if !ensureChannelAccess(c, channel) {
+		return
+	}
 
 	// 检查是否是 Ollama 渠道
 	if channel.Type != constant.ChannelTypeOllama {
@@ -2583,6 +2700,9 @@ func OllamaVersion(c *gin.Context) {
 			"success": false,
 			"message": "Channel not found",
 		})
+		return
+	}
+	if !ensureChannelAccess(c, channel) {
 		return
 	}
 

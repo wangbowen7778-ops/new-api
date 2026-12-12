@@ -70,7 +70,7 @@ test('switches across Video (Wan 3.0), Image (gpt-image-2.5-flare), and Audio (q
   ).toBeInTheDocument()
   expect(screen.getAllByText('gpt-image-2.5-flare').length).toBeGreaterThan(0)
 
-  // Switch to Audio & TTS (qwen-audio-3.1-tts-plus)
+  // Switch to Audio & TTS (qwen-audio-3.1-tts-plus & qwen-audio-3.1-realtime-flash)
   await user.click(screen.getByRole('button', { name: 'Audio & TTS' }))
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
     'Qwen 语音合成 (TTS)'
@@ -83,6 +83,21 @@ test('switches across Video (Wan 3.0), Image (gpt-image-2.5-flare), and Audio (q
   expect(screen.getAllByText('qwen-audio-3.1-tts-plus').length).toBeGreaterThan(
     0
   )
+
+  await user.click(
+    screen.getByRole('button', { name: '实时语音对话 (Realtime WebSocket)' })
+  )
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+    '实时语音对话 (Realtime WebSocket)'
+  )
+  expect(
+    screen.getByText(
+      'wss://www.shwll.cn/v1/realtime?model=qwen-audio-3.1-realtime-flash'
+    )
+  ).toBeInTheDocument()
+  expect(
+    screen.getAllByText('qwen-audio-3.1-realtime-flash').length
+  ).toBeGreaterThan(0)
 })
 
 test('switches code examples between cURL, Python, and Node.js tabs', async () => {

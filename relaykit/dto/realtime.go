@@ -1,6 +1,9 @@
 package dto
 
-import "github.com/QuantumNous/new-api/relaykit/types"
+import (
+	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
+	"github.com/QuantumNous/new-api/relaykit/types"
+)
 
 const (
 	RealtimeEventTypeError              = "error"
@@ -43,6 +46,35 @@ type RealtimeUsage struct {
 	OutputTokens       int                `json:"output_tokens"`
 	InputTokenDetails  InputTokenDetails  `json:"input_token_details"`
 	OutputTokenDetails OutputTokenDetails `json:"output_token_details"`
+}
+
+// UnmarshalJSON accepts both legacy Beta Realtime singular keys
+// (input_token_details / output_token_details) and GA / DashScope plural keys
+// (input_tokens_details / output_tokens_details).
+func (u *RealtimeUsage) UnmarshalJSON(data []byte) error {
+	type Alias RealtimeUsage
+	var aux struct {
+		Alias
+		InputTokenDetails   *InputTokenDetails  `json:"input_token_details"`
+		OutputTokenDetails  *OutputTokenDetails `json:"output_token_details"`
+		InputTokensDetails  *InputTokenDetails  `json:"input_tokens_details"`
+		OutputTokensDetails *OutputTokenDetails `json:"output_tokens_details"`
+	}
+	if err := kitutil.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*u = RealtimeUsage(aux.Alias)
+	if aux.InputTokenDetails != nil {
+		u.InputTokenDetails = *aux.InputTokenDetails
+	} else if aux.InputTokensDetails != nil {
+		u.InputTokenDetails = *aux.InputTokensDetails
+	}
+	if aux.OutputTokenDetails != nil {
+		u.OutputTokenDetails = *aux.OutputTokenDetails
+	} else if aux.OutputTokensDetails != nil {
+		u.OutputTokenDetails = *aux.OutputTokensDetails
+	}
+	return nil
 }
 
 type RealtimeSession struct {

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { DocCategoryDef, DocPageDef, DocPageId } from '../types'
-import { audioOpenAIPage, audioTtsPage } from './audio'
+import { audioOpenAIPage, audioRealtimePage, audioTtsPage } from './audio'
 import { clientsCliPage, clientsIdePage } from './clients'
 import { faqPage } from './faq'
 import { imageEditPage, imageGenerationPage } from './image'
@@ -49,7 +49,7 @@ export const DOC_CATEGORIES: DocCategoryDef[] = [
   {
     id: 'audio',
     labelKey: 'Audio & TTS',
-    pages: ['audio-tts', 'audio-openai'],
+    pages: ['audio-tts', 'audio-realtime', 'audio-openai'],
   },
   {
     id: 'clients',
@@ -73,6 +73,7 @@ export const DOC_PAGES: DocPageDef[] = [
   videoWan3Page,
   videoWan3QueryPage,
   audioTtsPage,
+  audioRealtimePage,
   audioOpenAIPage,
   clientsCliPage,
   clientsIdePage,

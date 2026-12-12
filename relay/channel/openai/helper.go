@@ -100,6 +100,7 @@ func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo
 	}
 
 	if streamResponse.Usage != nil {
+		relaycommon.ApplyCacheWriteHeaderUsage(info, nil, streamResponse.Usage)
 		info.EnsureClaudeConvertInfo().Usage = streamResponse.Usage
 	}
 	result, err := service.ConvertStreamResponse(c, info, types.RelayFormatClaude, &streamResponse)
@@ -275,6 +276,9 @@ func HandleFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, lastStream
 			return
 		}
 
+		if usage != nil {
+			streamResponse.Usage = usage
+		}
 		info.ClaudeConvertInfo.Usage = usage
 
 		result, err := service.ConvertStreamResponse(c, info, types.RelayFormatClaude, &streamResponse)
