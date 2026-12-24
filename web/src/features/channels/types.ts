@@ -91,6 +91,7 @@ export const channelSchema = z.object({
   tag: z.string().nullish(),
   setting: z.string().nullish(),
   param_override: z.string().nullish(),
+  has_param_override: z.boolean().optional(),
   header_override: z.string().nullish(),
   remark: z.string().default(''),
   max_input_tokens: z.number().default(0),
@@ -128,6 +129,7 @@ export interface ChannelSettings {
   hoist_message_tools?: boolean
   tls_insecure_skip_verify?: boolean
   max_concurrent_requests?: number
+  no_charge_empty_failure?: boolean
 }
 
 export interface ChannelOtherSettings {

@@ -462,7 +462,7 @@ func (w *responseWriter) runTargets(stream bool, status int, eventName string, b
 			}
 		}
 		target.effects += len(effects)
-		changes, more := describeChanges(effects, before, current)
+		changes, more := describeChanges(effects, before, current, false)
 		for _, ch := range changes {
 			if slices.ContainsFunc(target.changes, func(existing relaycommon.RequestPluginChange) bool {
 				return sameRecordChange(existing, ch)

@@ -274,6 +274,7 @@ export const channelFormSchema = z
     max_concurrent_requests: z.number().int().min(0).max(100000).optional(),
     hoist_message_tools: z.boolean().optional(),
     tls_insecure_skip_verify: z.boolean().optional(),
+    no_charge_empty_failure: z.boolean().optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     video_parsing_enabled: z.boolean().optional(),
@@ -439,6 +440,10 @@ export const channelFormSchema = z
     }
   })
 
+// Routing-only edits omit provider configuration. Keep the individual field
+// constraints without validating a set of routes the operator cannot read.
+export const routingFormSchema = z.object(channelFormSchema.shape)
+
 export type ChannelFormValues = z.infer<typeof channelFormSchema>
 
 // ============================================================================
@@ -483,6 +488,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   http2_connection_shards: 1,
   max_concurrent_requests: 0,
   tls_insecure_skip_verify: false,
+  no_charge_empty_failure: false,
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
   video_parsing_enabled: false,
@@ -539,6 +545,7 @@ export function transformChannelToFormDefaults(
     http2_connection_shards: 1,
     max_concurrent_requests: 0,
     tls_insecure_skip_verify: false,
+    no_charge_empty_failure: false,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
     video_parsing_enabled: false,
@@ -570,6 +577,7 @@ export function transformChannelToFormDefaults(
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
         max_concurrent_requests: parsed.max_concurrent_requests || 0,
         tls_insecure_skip_verify: parsed.tls_insecure_skip_verify === true,
+        no_charge_empty_failure: parsed.no_charge_empty_failure === true,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
@@ -764,6 +772,9 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
     settingObj.max_concurrent_requests = maxConcurrentRequests
   } else if ('max_concurrent_requests' in settingObj) {
     delete settingObj.max_concurrent_requests
+  }
+  if (formData.no_charge_empty_failure === true) {
+    settingObj.no_charge_empty_failure = true
   }
 
   return JSON.stringify(settingObj)
