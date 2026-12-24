@@ -269,6 +269,27 @@
       ],
       "description": "The result of a stage hook (ingress, request, outbound, egress)."
     },
+    "responseResult": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {
+          "action": {"const": "continue"},
+          "effects": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/transformEffect"}},
+          "findings": {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["rule", "count"], "properties": {"rule": {"type": "string", "minLength": 1, "maxLength": 256}, "category": {"type": "string", "maxLength": 256}, "path": {"type": "string", "maxLength": 256}, "count": {"type": "integer", "minimum": 0}}}},
+          "notice": {"$ref": "#/$defs/transformNotice"}
+        }},
+        {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {
+          "action": {"const": "pass"}
+        }},
+        {"type": "object", "additionalProperties": false, "required": ["action", "code"], "properties": {
+          "action": {"const": "stop"},
+          "code": {"type": "string", "pattern": "^[a-z0-9_.-]{1,64}$"},
+          "message": {"type": "string", "maxLength": 256},
+          "findings": {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["rule", "count"], "properties": {"rule": {"type": "string", "minLength": 1, "maxLength": 256}, "category": {"type": "string", "maxLength": 256}, "path": {"type": "string", "maxLength": 256}, "count": {"type": "integer", "minimum": 0}}}},
+          "notice": {"$ref": "#/$defs/transformNotice"}
+        }}
+      ],
+      "description": "The result of the response hook. json.patch applies to res.body; header.patch applies to non-stream responses only. pass lets the rest of the stream through without further calls."
+    },
     "replyResult": {
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {

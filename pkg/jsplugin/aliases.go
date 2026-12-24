@@ -57,6 +57,7 @@ type (
 	ReplyMask              = pluginkit.ReplyMask
 	ReplyOutput            = pluginkit.ReplyOutput
 	ReplyResult            = pluginkit.ReplyResult
+	ResponseResult         = pluginkit.ResponseResult
 	RequestFile            = pluginkit.RequestFile
 	RequestForm            = pluginkit.RequestForm
 	ResultError            = pluginkit.ResultError
@@ -77,6 +78,7 @@ type (
 	TransformInstance      = pluginkit.TransformInstance
 	TransformMedia         = pluginkit.TransformMedia
 	TransformRequest       = pluginkit.TransformRequest
+	TransformResponse      = pluginkit.TransformResponse
 	TransformResult        = pluginkit.TransformResult
 	TransformScope         = pluginkit.TransformScope
 	TransformSummary       = pluginkit.TransformSummary
@@ -124,6 +126,7 @@ const (
 	ProviderConverter        = pluginkit.ProviderConverter
 	ReplyHook                = pluginkit.ReplyHook
 	ReportHook               = pluginkit.ReportHook
+	ResponseHook             = pluginkit.ResponseHook
 	RouteTypeDynamic         = pluginkit.RouteTypeDynamic
 	RouteTypeQuery           = pluginkit.RouteTypeQuery
 	RouteTypeRead            = pluginkit.RouteTypeRead

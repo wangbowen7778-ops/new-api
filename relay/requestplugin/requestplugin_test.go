@@ -2143,3 +2143,115 @@ func TestMasterSwitchOffKeepsRequestProcessing(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"model":"gpt","messages":[],"patched":true}`, string(stored))
 }
+
+func TestResponseHookStreamAndNonStream(t *testing.T) {
+	const respPlugin = `export const meta = {
+		apiVersion: 1,
+		key: "rp-response",
+		name: "Response Rewrite",
+		version: "1.0.0",
+		author: {name: "Test"},
+		configSchema: {type: "object", properties: {target: {type: "string", title: "Target", default: "fixed-model"}, stop: {type: "boolean", title: "Stop", default: false}}},
+	};
+	export function response(ctx, res) {
+		if (ctx.config.stop) return {action: "stop", code: "blocked.resp", message: "Blocked"};
+		const ops = [];
+		if (res.body && typeof res.body.model === "string") {
+			ops.push({op: "replace", path: "/model", value: ctx.config.target});
+		}
+		if (res.body && res.body.message && typeof res.body.message.model === "string") {
+			ops.push({op: "replace", path: "/message/model", value: ctx.config.target});
+		}
+		const effects = [];
+		if (ops.length > 0) effects.push({type: "json.patch", ops});
+		if (!res.stream) effects.push({type: "header.patch", set: {"X-Rewritten": "1"}});
+		return effects.length > 0 ? {action: "continue", effects} : {action: "continue"};
+	}`
+
+	_, err := jsplugin.DefaultRegistry.RegisterFactory(respPlugin, jsplugin.Options{Key: "rp-response"})
+	require.NoError(t, err)
+	setupPlugins(t, `[{"id":"resp1","name":"Resp","plugin":"rp-response","enabled":true,"global":true,"config":{"target":"fixed-gpt"}}]`)
+
+	t.Run("non-stream json patch and header patch", func(t *testing.T) {
+		c, recorder := replyContext(t, "/v1/chat/completions", types.RelayFormatOpenAI)
+		info := replyInfo(types.RelayFormatOpenAI, relayconstant.RelayModeChatCompletions)
+		info.ObserveResponseModel("upstream-gpt")
+		finish := Reply(c, types.RelayFormatOpenAI, info)
+		writeAnswer(c, `{"id":"chatcmpl-1","model":"upstream-gpt","choices":[{"index":0,"message":{"role":"assistant","content":"hi"}}]}`)
+		// Synchronous update before finish() so consume log generation inside the handler sees it.
+		require.NotNil(t, info.ResponseModel)
+		assert.Equal(t, "fixed-gpt", info.ResponseModel.ReturnedModel)
+		finish()
+
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		assert.Equal(t, "1", recorder.Header().Get("X-Rewritten"))
+		assert.Equal(t, "fixed-gpt", gjson.Get(recorder.Body.String(), "model").Str)
+		assert.Equal(t, "continue", stepOf(t, info.RequestPluginSteps, "resp1", StageResponse).Action)
+		require.NotEmpty(t, info.RequestPluginRecord)
+	})
+
+	t.Run("stream sse patch preserves non-json frames and DONE", func(t *testing.T) {
+		c, recorder := replyContext(t, "/v1/chat/completions", types.RelayFormatOpenAI)
+		info := replyInfo(types.RelayFormatOpenAI, relayconstant.RelayModeChatCompletions)
+		info.ObserveResponseModel("upstream-gpt")
+		finish := Reply(c, types.RelayFormatOpenAI, info)
+		c.Header("Content-Type", "text/event-stream")
+		_, _ = c.Writer.Write([]byte(": keep-alive\n\ndata: {\"id\":\"1\",\"model\":\"upstream-gpt\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"))
+		// Later upstream observations must not clobber the rewritten model.
+		info.ObserveResponseModel("upstream-gpt")
+		require.NotNil(t, info.ResponseModel)
+		assert.Equal(t, "fixed-gpt", info.ResponseModel.ReturnedModel)
+		finish()
+
+		body := recorder.Body.String()
+		assert.Contains(t, body, ": keep-alive\n\n")
+		assert.Contains(t, body, `"model":"fixed-gpt"`)
+		assert.Contains(t, body, "data: [DONE]\n\n")
+	})
+
+	t.Run("stream repeated identical patches are recorded once", func(t *testing.T) {
+		c, recorder := replyContext(t, "/v1/chat/completions", types.RelayFormatOpenAI)
+		info := replyInfo(types.RelayFormatOpenAI, relayconstant.RelayModeChatCompletions)
+		finish := Reply(c, types.RelayFormatOpenAI, info)
+		c.Header("Content-Type", "text/event-stream")
+		for _, content := range []string{"a", "b", "c"} {
+			_, _ = c.Writer.Write([]byte("data: {\"id\":\"1\",\"model\":\"upstream-gpt\",\"choices\":[{\"delta\":{\"content\":\"" + content + "\"}}]}\n\n"))
+		}
+		_, _ = c.Writer.Write([]byte("data: [DONE]\n\n"))
+		finish()
+
+		assert.Equal(t, 3, strings.Count(recorder.Body.String(), `"model":"fixed-gpt"`))
+		require.Len(t, info.RequestPluginRecord, 1)
+		require.Len(t, info.RequestPluginRecord[0].Changes, 1)
+		assert.Equal(t, "replace", info.RequestPluginRecord[0].Changes[0].Op)
+		assert.Equal(t, "model", info.RequestPluginRecord[0].Changes[0].Path)
+		assert.JSONEq(t, `"fixed-gpt"`, string(info.RequestPluginRecord[0].Changes[0].Value))
+		assert.Zero(t, info.RequestPluginRecord[0].MoreChanges)
+	})
+
+	t.Run("claude sse event name preserved and nested message.model rewritten", func(t *testing.T) {
+		c, recorder := replyContext(t, "/v1/messages", types.RelayFormatClaude)
+		info := replyInfo(types.RelayFormatClaude, relayconstant.RelayModeChatCompletions)
+		finish := Reply(c, types.RelayFormatClaude, info)
+		c.Header("Content-Type", "text/event-stream")
+		_, _ = c.Writer.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"claude-up\"}}\n\n"))
+		finish()
+
+		body := recorder.Body.String()
+		assert.Contains(t, body, "event: message_start\n")
+		assert.Contains(t, body, `"model":"fixed-gpt"`)
+	})
+
+	t.Run("stop returns 400 response_rejected", func(t *testing.T) {
+		setupPlugins(t, `[{"id":"resp1","name":"Resp","plugin":"rp-response","enabled":true,"global":true,"config":{"stop":true}}]`)
+		c, recorder := replyContext(t, "/v1/chat/completions", types.RelayFormatOpenAI)
+		info := replyInfo(types.RelayFormatOpenAI, relayconstant.RelayModeChatCompletions)
+		finish := Reply(c, types.RelayFormatOpenAI, info)
+		writeAnswer(c, `{"id":"chatcmpl-1","model":"upstream-gpt"}`)
+		finish()
+
+		assert.Equal(t, http.StatusBadRequest, recorder.Code)
+		assert.Contains(t, recorder.Body.String(), "blocked.resp")
+		assert.Equal(t, "stop", stepOf(t, info.RequestPluginSteps, "resp1", StageResponse).Action)
+	})
+}

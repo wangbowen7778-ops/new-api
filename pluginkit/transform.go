@@ -27,6 +27,11 @@ const ReportHook = "report"
 // a plugin a request processing part, as a stage hook does.
 const ReplyHook = "reply"
 
+// ResponseHook is the export that inspects and transforms a non-stream JSON
+// response or each JSON SSE event of a stream before it reaches the client.
+// It gives a plugin a request processing part, as a stage hook does.
+const ResponseHook = "response"
+
 // Limits on a stage hook result, part of the published plugin contract
 // (v1.md).
 const (
@@ -660,6 +665,112 @@ func decodeReplyResult(result any, lengths map[int]int) (ReplyResult, string) {
 		decoded.Message = message
 	default:
 		return ReplyResult{}, `action must be "continue", "pass" or "stop"`
+	}
+	return decoded, ""
+}
+
+// TransformResponse is the res a response hook receives: one non-stream
+// JSON response body or one parsed JSON SSE event of a stream.
+type TransformResponse struct {
+	Stream  bool              `json:"stream"`
+	Status  int               `json:"status"`
+	Event   string            `json:"event,omitempty"`
+	Body    json.RawMessage   `json:"body"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// ResponseResult is a response hook result whose shape CallResponse checked.
+type ResponseResult struct {
+	Action   string          // "continue", "pass" or "stop"
+	Effects  json.RawMessage // raw JSON array, nil when absent
+	Findings []TransformFinding
+	Notice   LocalizedText
+	Code     string
+	Message  string
+}
+
+// CallResponse runs the response hook with tctx.Stage "response" on a
+// non-stream JSON body or one JSON SSE event. The hook has no network access.
+// Every error is a *TransformError.
+func (p *LoadedPlugin) CallResponse(ctx context.Context, tctx TransformContext, res TransformResponse) (ResponseResult, error) {
+	failure := &TransformError{Plugin: p.Meta.Key, Hook: ResponseHook, Class: TransformErrorFailed}
+	if !slices.Contains(p.Meta.transformHooks, ResponseHook) {
+		failure.reason = "the plugin does not export it"
+		return ResponseResult{}, failure
+	}
+	tctx.Stage = ResponseHook
+	payload := map[string]any{
+		"stream": res.Stream,
+		"status": res.Status,
+		"body":   RawJSON(res.Body),
+	}
+	if res.Event != "" {
+		payload["event"] = res.Event
+	}
+	if res.Headers != nil {
+		payload["headers"] = res.Headers
+	}
+	ctx = WithFetcher(ctx, nil)
+	tctx.keywordFields = p.Meta.ConfigSchema.KeywordFields()
+	callCtx := context.WithValue(ctx, transformContextKey{}, &tctx)
+	result, effects, err := p.Engine.CallPathWithMemberJSON(callCtx, 0, "effects", ResponseHook, nil, p.transformHookContext(&tctx), payload)
+	if err != nil {
+		failure.classify(err)
+		return ResponseResult{}, failure
+	}
+	decoded, reason := decodeResponseResult(result, effects)
+	if reason != "" {
+		failure.Class, failure.reason = TransformErrorResult, reason
+		return ResponseResult{}, failure
+	}
+	return decoded, nil
+}
+
+// decodeResponseResult checks a response hook result: {action: "continue",
+// effects?, findings?, notice?}, {action: "pass"}, or {action: "stop", code,
+// message?, findings?, notice?}.
+func decodeResponseResult(result any, effects json.RawMessage) (ResponseResult, string) {
+	object, ok := result.(map[string]any)
+	if !ok {
+		return ResponseResult{}, "the result must be an object"
+	}
+	action, _ := object["action"].(string)
+	decoded := ResponseResult{Action: action}
+	var reason string
+	if decoded.Notice, decoded.Findings, reason = decodeNoticeAndFindings(object); reason != "" {
+		return ResponseResult{}, reason
+	}
+	switch action {
+	case "continue":
+		if err := allowMembers(object, "", "action", "effects", "findings", "notice"); err != nil {
+			return ResponseResult{}, err.Error()
+		}
+		if object["effects"] != nil {
+			if _, isArray := object["effects"].([]any); !isArray {
+				return ResponseResult{}, "effects must be an array"
+			}
+			decoded.Effects = effects
+		}
+	case "pass":
+		if err := allowMembers(object, "", "action"); err != nil {
+			return ResponseResult{}, err.Error()
+		}
+	case "stop":
+		if err := allowMembers(object, "", "action", "code", "message", "findings", "notice"); err != nil {
+			return ResponseResult{}, err.Error()
+		}
+		code, err := optionalString(object, "code", "")
+		if err != nil || !transformCodePattern.MatchString(code) {
+			return ResponseResult{}, "code must match " + transformCodePattern.String()
+		}
+		decoded.Code = code
+		message, err := optionalString(object, "message", "")
+		if err != nil || utf8.RuneCountInString(message) > maxTransformTextRunes {
+			return ResponseResult{}, fmt.Sprintf("message must be a string of at most %d characters", maxTransformTextRunes)
+		}
+		decoded.Message = message
+	default:
+		return ResponseResult{}, `action must be "continue", "pass" or "stop"`
 	}
 	return decoded, ""
 }

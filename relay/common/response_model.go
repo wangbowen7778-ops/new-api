@@ -10,6 +10,7 @@ type ResponseModel struct {
 	RequestedModel string `json:"requested_model"`
 	UpstreamModel  string `json:"upstream_model"`
 	ReturnedModel  string `json:"returned_model"`
+	rewritten      bool
 }
 
 // matches reports whether an upstream declaration is compatible with the
@@ -41,6 +42,9 @@ func (info *RelayInfo) ObserveResponseModel(model string) {
 	if info == nil || strings.TrimSpace(model) == "" {
 		return
 	}
+	if info.ResponseModel != nil && info.ResponseModel.rewritten {
+		return
+	}
 	if info.ResponseModel == nil {
 		info.ResponseModel = &ResponseModel{
 			RequestedModel: info.OriginModelName,
@@ -56,4 +60,22 @@ func (info *RelayInfo) ObserveResponseModel(model string) {
 		return
 	}
 	observation.ReturnedModel = model
+}
+
+// OverrideResponseModel records a model name explicitly rewritten by a
+// response-processing plugin so consume logs reflect the returned model
+// delivered to the client and later upstream stream chunks cannot overwrite it.
+func (info *RelayInfo) OverrideResponseModel(model string) {
+	model = strings.TrimSpace(model)
+	if info == nil || model == "" {
+		return
+	}
+	if info.ResponseModel == nil {
+		info.ResponseModel = &ResponseModel{
+			RequestedModel: info.OriginModelName,
+			UpstreamModel:  info.GetUpstreamModelName(),
+		}
+	}
+	info.ResponseModel.ReturnedModel = model
+	info.ResponseModel.rewritten = true
 }

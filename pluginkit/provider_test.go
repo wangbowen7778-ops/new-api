@@ -1276,3 +1276,51 @@ func TestLocalizedTextFallbackIsDeterministic(t *testing.T) {
 		})
 	}
 }
+
+func TestResponseHookContract(t *testing.T) {
+	plugin, err := CompilePlugin(replyMeta+`
+		export function response(ctx, res) {
+			if (ctx.instance.name === "pass") return {action: "pass"};
+			if (ctx.instance.name === "stop") return {action: "stop", code: "policy.blocked", message: "Stopped"};
+			if (ctx.instance.name === "bad") return {action: "pass", effects: []};
+			return {
+				action: "continue",
+				effects: [{type: "json.patch", ops: [{op: "replace", path: "/model", value: ctx.model + "-fixed"}]}],
+				findings: [{rule: "rewrite", count: 1}],
+			};
+		}
+	`, Options{})
+	require.NoError(t, err)
+	assert.True(t, plugin.Meta.HasTransformPart())
+	assert.Equal(t, []string{ResponseHook}, plugin.TransformHooks())
+
+	res, err := plugin.CallResponse(context.Background(), TransformContext{
+		Format: "openai", Path: "/v1/chat/completions", Model: "gpt-4o",
+		Instance: TransformInstance{ID: "rp_1", Name: "rewrite"},
+	}, TransformResponse{Stream: false, Status: 200, Body: json.RawMessage(`{"model":"gpt-up"}`)})
+	require.NoError(t, err)
+	assert.Equal(t, "continue", res.Action)
+	assert.JSONEq(t, `[{"type":"json.patch","ops":[{"op":"replace","path":"/model","value":"gpt-4o-fixed"}]}]`, string(res.Effects))
+	assert.Equal(t, []TransformFinding{{Rule: "rewrite", Count: 1}}, res.Findings)
+
+	passRes, err := plugin.CallResponse(context.Background(), TransformContext{
+		Instance: TransformInstance{ID: "rp_1", Name: "pass"},
+	}, TransformResponse{Stream: true, Status: 200, Event: "message_start", Body: json.RawMessage(`{}`)})
+	require.NoError(t, err)
+	assert.Equal(t, "pass", passRes.Action)
+
+	stopRes, err := plugin.CallResponse(context.Background(), TransformContext{
+		Instance: TransformInstance{ID: "rp_1", Name: "stop"},
+	}, TransformResponse{Stream: false, Status: 200, Body: json.RawMessage(`{}`)})
+	require.NoError(t, err)
+	assert.Equal(t, "stop", stopRes.Action)
+	assert.Equal(t, "policy.blocked", stopRes.Code)
+	assert.Equal(t, "Stopped", stopRes.Message)
+
+	_, err = plugin.CallResponse(context.Background(), TransformContext{
+		Instance: TransformInstance{ID: "rp_1", Name: "bad"},
+	}, TransformResponse{Stream: false, Status: 200, Body: json.RawMessage(`{}`)})
+	var transformErr *TransformError
+	require.ErrorAs(t, err, &transformErr)
+	assert.Equal(t, TransformErrorResult, transformErr.Class)
+}

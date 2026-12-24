@@ -1496,3 +1496,130 @@ func TestCacheTTLRewritePlugin(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestResponseModelRewritePlugin(t *testing.T) {
+	plugin, found := jsplugin.DefaultRegistry.Generation().Get("response-model-rewrite")
+	require.True(t, found)
+
+	validated, err := plugin.ValidateConfig(json.RawMessage(`{
+		"modelMapping": {
+			"gpt-4o": "fixed-gpt-4o",
+			"claude-sonnet-4": "fixed-claude",
+			"gemini-2.5-pro": "fixed-gemini",
+			"*": "fallback-model"
+		}
+	}`))
+	require.NoError(t, err)
+
+	cases := []struct {
+		name       string
+		model      string
+		stream     bool
+		event      string
+		body       string
+		wantAction string
+		wantPath   string
+		wantValue  string
+	}{
+		{
+			name:       "openai chat non-stream rewrites model",
+			model:      "gpt-4o",
+			stream:     false,
+			body:       `{"id":"1","model":"gpt-4o-2024-08-06","choices":[]}`,
+			wantAction: "continue",
+			wantPath:   "model",
+			wantValue:  "fixed-gpt-4o",
+		},
+		{
+			name:       "openai chat stream with @ modifier strips modifier",
+			model:      "gpt-4o@effort:high",
+			stream:     true,
+			body:       `{"id":"1","model":"gpt-4o-2024-08-06","choices":[{"delta":{"content":"hi"}}]}`,
+			wantAction: "continue",
+			wantPath:   "model",
+			wantValue:  "fixed-gpt-4o",
+		},
+		{
+			name:       "claude stream message_start rewrites message.model",
+			model:      "claude-sonnet-4",
+			stream:     true,
+			event:      "message_start",
+			body:       `{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-4-20250514"}}`,
+			wantAction: "continue",
+			wantPath:   "message.model",
+			wantValue:  "fixed-claude",
+		},
+		{
+			name:       "openai responses stream rewrites response.model",
+			model:      "gpt-4o",
+			stream:     true,
+			event:      "response.created",
+			body:       `{"type":"response.created","response":{"id":"r1","model":"gpt-4o-2024-08-06"}}`,
+			wantAction: "continue",
+			wantPath:   "response.model",
+			wantValue:  "fixed-gpt-4o",
+		},
+		{
+			name:       "gemini rewrites modelVersion",
+			model:      "gemini-2.5-pro",
+			stream:     false,
+			body:       `{"candidates":[],"modelVersion":"gemini-2.5-pro-preview-05-06"}`,
+			wantAction: "continue",
+			wantPath:   "modelVersion",
+			wantValue:  "fixed-gemini",
+		},
+		{
+			name:       "wildcard fallback matches unlisted model",
+			model:      "other-model",
+			stream:     false,
+			body:       `{"model":"upstream-other"}`,
+			wantAction: "continue",
+			wantPath:   "model",
+			wantValue:  "fallback-model",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := plugin.CallResponse(t.Context(), jsplugin.TransformContext{
+				Stage:    jsplugin.ResponseHook,
+				Format:   "openai",
+				Path:     "/v1/chat/completions",
+				Model:    tc.model,
+				Instance: jsplugin.TransformInstance{ID: "rp_test", Name: "test"},
+				Config:   validated,
+			}, jsplugin.TransformResponse{
+				Stream: tc.stream,
+				Status: http.StatusOK,
+				Event:  tc.event,
+				Body:   json.RawMessage(tc.body),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantAction, res.Action)
+			require.NotNil(t, res.Effects)
+			effects, err := requestpatch.DecodeTransformEffects(res.Effects, requestpatch.EffectJSONPatch)
+			require.NoError(t, err)
+			patched, _, err := requestpatch.Apply([]byte(tc.body), nil, effects, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantValue, gjson.GetBytes(patched, tc.wantPath).String())
+		})
+	}
+
+	t.Run("unmatched model returns pass when no wildcard", func(t *testing.T) {
+		noWildcard, err := plugin.ValidateConfig(json.RawMessage(`{"modelMapping":{"gpt-4o":"fixed"}}`))
+		require.NoError(t, err)
+		res, err := plugin.CallResponse(t.Context(), jsplugin.TransformContext{
+			Stage:    jsplugin.ResponseHook,
+			Model:    "other-model",
+			Instance: jsplugin.TransformInstance{ID: "rp_test", Name: "test"},
+			Config:   noWildcard,
+		}, jsplugin.TransformResponse{Stream: true, Status: http.StatusOK, Body: json.RawMessage(`{"model":"other"}`)})
+		require.NoError(t, err)
+		assert.Equal(t, "pass", res.Action)
+	})
+
+	t.Run("rejects empty mapping value", func(t *testing.T) {
+		_, err := plugin.ValidateConfig(json.RawMessage(`{"modelMapping":{"gpt-4o":"   "}}`))
+		require.Error(t, err)
+	})
+}

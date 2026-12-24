@@ -90,30 +90,70 @@ func Reply(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInfo
 	if format != types.RelayFormatOpenAIRealtime {
 		plan.capture(c, group, info.OriginModelName, channelType, setting.RequestPlugins)
 	}
-	if !plan.replies || !replyEndpoint(format, info.RelayMode, c.Request.URL.Path) {
+	var finishReplyFn func()
+	if plan.replies && replyEndpoint(format, info.RelayMode, c.Request.URL.Path) {
+		if instances := plan.scope(StageReply, group, info.OriginModelName, channelType, setting.RequestPlugins); len(instances) > 0 {
+			parent := c.Request.Context()
+			ctx, cancel := context.WithCancel(parent)
+			writer := &replyWriter{
+				ResponseWriter: c.Writer,
+				c:              c,
+				info:           info,
+				format:         format,
+				check:          newReplyCheck(ctx, plan, instances),
+				parent:         parent,
+				cancel:         cancel,
+				recordAt:       -1,
+			}
+			// A stop cancels this context: the handler then ends the attempt as for a
+			// client that went away, and the upstream request is canceled.
+			c.Request = c.Request.WithContext(ctx)
+			c.Writer = writer
+			finishReplyFn = writer.finish
+		}
+	}
+	var respWriter *responseWriter
+	if plan.responses {
+		if instances := plan.scope(StageResponse, group, info.OriginModelName, channelType, setting.RequestPlugins); len(instances) > 0 {
+			parent := c.Request.Context()
+			ctx, cancel := context.WithCancel(parent)
+			respWriter = &responseWriter{
+				ResponseWriter: c.Writer,
+				c:              c,
+				info:           info,
+				format:         format,
+				plan:           plan,
+				instances:      instances,
+				ctx:            ctx,
+				parent:         parent,
+				cancel:         cancel,
+			}
+			for _, instance := range instances {
+				respWriter.targets = append(respWriter.targets, &responseTarget{
+					instance:  instance,
+					plugin:    plan.plugins[instance.Plugin],
+					stepIdx:   -1,
+					recordIdx: -1,
+				})
+			}
+			c.Request = c.Request.WithContext(ctx)
+			c.Writer = respWriter
+		}
+	}
+	if finishReplyFn == nil && respWriter == nil {
 		return func() {}
 	}
-	instances := plan.scope(StageReply, group, info.OriginModelName, channelType, setting.RequestPlugins)
-	if len(instances) == 0 {
-		return func() {}
+	return func() {
+		if respWriter != nil {
+			respWriter.finish()
+		}
+		if finishReplyFn != nil {
+			finishReplyFn()
+		}
+		if respWriter != nil {
+			respWriter.appendAudit()
+		}
 	}
-	parent := c.Request.Context()
-	ctx, cancel := context.WithCancel(parent)
-	writer := &replyWriter{
-		ResponseWriter: c.Writer,
-		c:              c,
-		info:           info,
-		format:         format,
-		check:          newReplyCheck(ctx, plan, instances),
-		parent:         parent,
-		cancel:         cancel,
-		recordAt:       -1,
-	}
-	// A stop cancels this context: the handler then ends the attempt as for a
-	// client that went away, and the upstream request is canceled.
-	c.Request = c.Request.WithContext(ctx)
-	c.Writer = writer
-	return writer.finish
 }
 
 // replyTarget is one instance of a reply check and what it did over the whole
