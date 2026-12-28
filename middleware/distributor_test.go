@@ -12,10 +12,12 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -742,6 +744,93 @@ func TestGetModelRequestPropagatesContainsVideo(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, modelRequest)
 			assert.Equal(t, testCase.want, modelRequest.ContainsVideo)
+		})
+	}
+}
+
+func TestDistributeTextExcludesVideoChannels(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db := setupChannelRoutingTestDB(t, "sqlite")
+	common.MemoryCacheEnabled = true
+	videoSetting := `{"video_parsing_enabled":true}`
+	textSetting := `{"video_parsing_enabled":false}`
+	priority := int64(1)
+
+	makeChannel := func(group string, video bool, weight uint) *model.Channel {
+		setting := textSetting
+		if video {
+			setting = videoSetting
+		}
+		ch := &model.Channel{
+			Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+			Name: fmt.Sprintf("lane-%s-%t", group, video), Group: group,
+			Models: "text-model,other-model", Priority: &priority, Weight: &weight, Setting: &setting,
+		}
+		require.NoError(t, db.Create(ch).Error)
+		require.NoError(t, ch.AddAbilities(db))
+		return ch
+	}
+	nonVideoGroupA := makeChannel("group-a", false, 1)
+	videoGroupA := makeChannel("group-a", true, 100000)
+	nonVideoDefault := makeChannel("default", false, 1)
+	videoDefault := makeChannel("default", true, 100000)
+	model.InitChannelCache()
+
+	textBody := `{"model":"%s","messages":[{"role":"user","content":"hello"}]}`
+	videoBody := `{"model":"%s","messages":[{"role":"user","content":[{"type":"video_url","video_url":{"url":"https://example.com/a.mp4"}}]}]}`
+
+	for _, tc := range []struct {
+		name          string
+		group, model  string
+		body          string
+		wantChannel   int
+		videoChannel  *model.Channel
+		wantVideoOnly bool
+	}{
+		{name: "text in group-a", group: "group-a", model: "text-model", body: textBody,
+			wantChannel: nonVideoGroupA.Id, videoChannel: videoGroupA},
+		{name: "text in default group", group: "default", model: "text-model", body: textBody,
+			wantChannel: nonVideoDefault.Id, videoChannel: videoDefault},
+		{name: "other model in group-a", group: "group-a", model: "other-model", body: textBody,
+			wantChannel: nonVideoGroupA.Id, videoChannel: videoGroupA},
+		{name: "other model in default group", group: "default", model: "other-model", body: textBody,
+			wantChannel: nonVideoDefault.Id, videoChannel: videoDefault},
+		{name: "video request in group-a", group: "group-a", model: "text-model",
+			body: videoBody, wantChannel: videoGroupA.Id, videoChannel: videoGroupA, wantVideoOnly: true},
+		{name: "video request in default group", group: "default", model: "other-model",
+			body: videoBody, wantChannel: videoDefault.Id, videoChannel: videoDefault, wantVideoOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.POST("/v1/chat/completions", func(c *gin.Context) {
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, tc.group)
+				common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+			}, Distribute(), func(c *gin.Context) {
+				assert.Equal(t, tc.wantChannel, c.GetInt("channel_id"))
+				filters := service.GetChannelConstraints(c).Filters
+				if tc.wantVideoOnly {
+					ok, kind := model.ChannelSatisfiesFilters(tc.videoChannel, tc.model, filters)
+					assert.True(t, ok, "video request must accept video-parsing channel (failed filter %q, filters %+v)", kind, filters)
+					c.Status(http.StatusNoContent)
+					return
+				}
+				ok, kind := model.ChannelSatisfiesFilters(tc.videoChannel, tc.model, filters)
+				assert.False(t, ok, "video channel must not satisfy text filters (affinity path)")
+				assert.Equal(t, taskdto.FilterTextExcludeVideoChannels, kind)
+				for retry := range 4 {
+					picked, err := model.GetRandomSatisfiedChannel(tc.group, tc.model, retry, filters)
+					require.NoError(t, err)
+					require.NotNil(t, picked)
+					assert.Equal(t, tc.wantChannel, picked.Id, "retry %d must stay on non-video channels", retry)
+				}
+				c.Status(http.StatusNoContent)
+			})
+			body := fmt.Sprintf(tc.body, tc.model)
+			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 		})
 	}
 }

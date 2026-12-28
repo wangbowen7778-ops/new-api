@@ -61,11 +61,12 @@ func Distribute() func(c *gin.Context) {
 			// parsing.
 			constraints.AddFilter(taskdto.ChannelFilter{Kind: taskdto.FilterRequestContainsVideo})
 		} else {
-			// Everything else is a text/image request. The preference is an
-			// ordering hint, not a predicate: non-video channels are tried first
-			// and video channels are reached only once none of them can serve the
-			// attempt. See model.buildPriorityTiers.
+			// Everything else is a text/image request. Video-parsing channels
+			// are excluded outright: a non-video request must never be routed
+			// to a channel reserved for video parsing, including on retries
+			// and stale affinity bindings.
 			constraints.AddFilter(taskdto.ChannelFilter{Kind: taskdto.FilterNonVideoPreferred})
+			constraints.AddFilter(taskdto.ChannelFilter{Kind: taskdto.FilterTextExcludeVideoChannels})
 		}
 		_, pinned, _ := constraints.ResolvedPin()
 		if !pinned {

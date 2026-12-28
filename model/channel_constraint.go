@@ -18,6 +18,7 @@ var filterEvalOrder = []dto.ChannelFilterKind{
 	dto.FilterTaskPluginIdentity,
 	dto.FilterResponsesWebSocket,
 	dto.FilterRequestContainsVideo,
+	dto.FilterTextExcludeVideoChannels,
 	dto.FilterExcludeChannels,
 }
 
@@ -151,6 +152,8 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		}
 	case dto.FilterRequestContainsVideo:
 		return ch.GetSetting().VideoParsingEnabled
+	case dto.FilterTextExcludeVideoChannels:
+		return !ch.GetSetting().VideoParsingEnabled
 	case dto.FilterExcludeChannels:
 		return !slices.Contains(filter.ChannelIDs, ch.Id)
 	default:

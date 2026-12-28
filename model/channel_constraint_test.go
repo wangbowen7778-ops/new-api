@@ -172,6 +172,21 @@ func TestFilterCandidateIDs(t *testing.T) {
 			wantKept:  []int{900020},
 		},
 		{
+			name:      "text exclude video filter drops video-marked channel",
+			ids:       []int{900003, 900020},
+			modelName: "text-model",
+			filters:   []dto.ChannelFilter{{Kind: dto.FilterTextExcludeVideoChannels}},
+			wantKept:  []int{900003},
+		},
+		{
+			name:      "text exclude video filter reports kind when only video channel left",
+			ids:       []int{900020},
+			modelName: "text-model",
+			filters:   []dto.ChannelFilter{{Kind: dto.FilterTextExcludeVideoChannels}},
+			wantKept:  []int{},
+			wantEmpty: dto.FilterTextExcludeVideoChannels,
+		},
+		{
 			name:      "no video filter keeps unmarked channels",
 			ids:       []int{900003, 900020},
 			modelName: "gpt-4",
@@ -360,6 +375,46 @@ func TestGetRandomSatisfiedChannelPrefersNonVideo(t *testing.T) {
 
 	assert.Equal(t, 4, MaxConcurrencyRetryProbes("default", "vm", preference), "the two lanes contribute a tier each")
 	assert.Equal(t, 4, MaxConcurrencyRetryProbes("default", "vm", nil))
+}
+
+func TestGetRandomSatisfiedChannelTextExcludeVideo(t *testing.T) {
+	truncateTables(t)
+	originalMemoryCache := common.MemoryCacheEnabled
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCache; InitChannelCache() })
+
+	videoSetting := `{"video_parsing_enabled":true}`
+	insert := func(id int, priority int64, setting *string) {
+		weight := uint(100000)
+		require.NoError(t, (&Channel{
+			Id: id, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+			Name: fmt.Sprintf("channel-%d", id), Models: "text-model", Group: "default",
+			Priority: &priority, Weight: &weight, Setting: setting,
+		}).Insert())
+	}
+	// Video channel has a dominant weight and the same priority: without the hard
+	// filter it would win both attempt 0 and retry 1 (video tier).
+	insert(930011, 1, &videoSetting)
+	insert(930012, 1, nil)
+	insert(930013, 1, nil)
+	InitChannelCache()
+
+	filters := []dto.ChannelFilter{
+		{Kind: dto.FilterNonVideoPreferred},
+		{Kind: dto.FilterTextExcludeVideoChannels},
+	}
+	for retry := range 6 {
+		selected, err := GetRandomSatisfiedChannel("default", "text-model", retry, filters)
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		assert.False(t, selected.GetSetting().VideoParsingEnabled, "retry %d must never select a video-parsing channel", retry)
+	}
+
+	videoChannel, err := GetChannelById(930011, false)
+	require.NoError(t, err)
+	ok, kind := ChannelSatisfiesFilters(videoChannel, "text-model", filters)
+	assert.False(t, ok, "stale affinity binding to a video channel must be rejected")
+	assert.Equal(t, dto.FilterTextExcludeVideoChannels, kind)
 }
 
 func TestChannelSatisfiesFilters(t *testing.T) {

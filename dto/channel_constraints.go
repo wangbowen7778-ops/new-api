@@ -47,6 +47,10 @@ const (
 	// priority tiers are ordered behind every non-video tier so they only
 	// serve once no non-video channel can. See model.buildPriorityTiers.
 	FilterNonVideoPreferred ChannelFilterKind = "non_video_preferred"
+	// FilterTextExcludeVideoChannels is a hard predicate dropping channels with
+	// video parsing enabled from a non-video request's candidates, including on
+	// retries and affinity lookups.
+	FilterTextExcludeVideoChannels ChannelFilterKind = "text_exclude_video_channels"
 	// FilterExcludeChannels drops the channels a retry already attempted, so a
 	// failing channel is replaced instead of being drawn again from the same
 	// tier.
