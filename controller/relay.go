@@ -24,7 +24,6 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -230,31 +229,6 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		c.Request.Body = io.NopCloser(bodyStorage)
 
 		runAttempt := func() *types.NewAPIError {
-			channelSettings, _ := common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
-			// Affinity-bound requests ride past the per-channel concurrency cap:
-			// the binding exists so the upstream cache stays warm, and denying
-			// them would shed exactly the traffic that benefits from it. The cap
-			// keeps gating arrivals without a binding.
-			limit := int64(channelSettings.MaxConcurrentRequests)
-			if service.AffinitySelectedForRequest(c) {
-				limit = 0
-			}
-			release, ok := service.AcquireChannelConcurrency(channel.Id, limit)
-			if !ok {
-				// Status 429 keeps the retry loop switching to another channel;
-				// the code must stay a non-"channel:" error so the channel is
-				// never auto-disabled, the message must not leak channel info,
-				// and the error log is skipped so ordinary users never see the
-				// internal retry/probe trail in their log page.
-				return types.NewErrorWithStatusCode(
-					errors.New(i18n.T(c, i18n.MsgChannelConcurrencyLimit)),
-					types.ErrorCodeConcurrencyLimit,
-					http.StatusTooManyRequests,
-					types.ErrOptionWithNoRecordErrorLog(),
-				)
-			}
-			defer release()
-
 			// The request plugins' reply checks read the answer this attempt
 			// writes; without a reply instance nothing changes.
 			finishReply := requestplugin.Reply(c, relayFormat, relayInfo)
@@ -345,10 +319,8 @@ var upgrader = websocket.Upgrader{
 func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam) (*model.Channel, *types.NewAPIError) {
 	// The nil-ChannelMeta branch is the first attempt: the distributor already
 	// picked a channel (affinity/pin aware). InitChannelMeta marks it as done
-	// so later attempts always re-select — even when the handler never ran
-	// (e.g. a concurrency-limit 429 rejects the attempt before the handler
-	// initializes the meta itself), otherwise every retry would be pinned to
-	// the same saturated channel.
+	// so later attempts always re-select instead of staying pinned to the
+	// channel that just failed.
 	if info.ChannelMeta == nil {
 		autoBan := c.GetBool("auto_ban")
 		autoBanInt := 1

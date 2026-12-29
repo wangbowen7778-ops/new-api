@@ -40,10 +40,6 @@ type ChannelSettings struct {
 	// HTTP2ConnectionShards spreads HTTP/2 traffic across N independent transports
 	// (1-8). Zero/unset means 1. Ignored when HTTPProtocol is "http1".
 	HTTP2ConnectionShards int `json:"http2_connection_shards,omitempty"`
-	// MaxConcurrentRequests caps the number of in-flight relay requests this
-	// channel serves at once. Zero/unset means unlimited. On multi-node
-	// deployments the cap applies per node.
-	MaxConcurrentRequests int `json:"max_concurrent_requests,omitempty"`
 	// TLSInsecureSkipVerify accepts upstream certificates that fail
 	// verification, such as self-signed ones, for this channel only.
 	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
@@ -91,9 +87,6 @@ const (
 	HTTPProtocolAuto         = "auto"
 	HTTPProtocolHTTP1        = "http1"
 	MaxHTTP2ConnectionShards = 8
-	// MaxConcurrentRequestsLimit caps the channel concurrency setting to keep
-	// counters bounded. Zero/unset (unlimited) is always valid.
-	MaxConcurrentRequestsLimit = 100000
 )
 
 // ValidateHTTPTransport validates save-time HTTP transport channel settings.
@@ -112,9 +105,6 @@ func (s *ChannelSettings) ValidateHTTPTransport() error {
 	}
 	if protocol == HTTPProtocolHTTP1 && s.HTTP2ConnectionShards > 1 {
 		return fmt.Errorf("http2_connection_shards must be 1 when http_protocol is http1")
-	}
-	if s.MaxConcurrentRequests < 0 || s.MaxConcurrentRequests > MaxConcurrentRequestsLimit {
-		return fmt.Errorf("invalid max_concurrent_requests: %d", s.MaxConcurrentRequests)
 	}
 	return nil
 }

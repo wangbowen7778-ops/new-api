@@ -23,7 +23,7 @@ import { faqPage } from './faq'
 import { imageEditPage, imageGenerationPage } from './image'
 import { overviewPage } from './overview'
 import { textClaudePage, textGeminiPage, textOpenAIPage } from './text'
-import { videoWan3Page, videoWan3QueryPage } from './video'
+import { videoHappyWanPage, videoWan3Page, videoWan3QueryPage } from './video'
 
 export const DOC_CATEGORIES: DocCategoryDef[] = [
   {
@@ -44,7 +44,7 @@ export const DOC_CATEGORIES: DocCategoryDef[] = [
   {
     id: 'video',
     labelKey: 'Video Models',
-    pages: ['video-wan3', 'video-wan3-query'],
+    pages: ['video-wan3', 'video-happywan', 'video-wan3-query'],
   },
   {
     id: 'audio',
@@ -71,6 +71,7 @@ export const DOC_PAGES: DocPageDef[] = [
   imageGenerationPage,
   imageEditPage,
   videoWan3Page,
+  videoHappyWanPage,
   videoWan3QueryPage,
   audioTtsPage,
   audioRealtimePage,

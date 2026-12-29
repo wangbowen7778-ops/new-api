@@ -271,7 +271,6 @@ export const channelFormSchema = z
       .refine(isOptionalProxyURL, ERROR_MESSAGES.INVALID_PROXY),
     http_protocol: z.enum(['auto', 'http1']).optional(),
     http2_connection_shards: z.number().int().optional(),
-    max_concurrent_requests: z.number().int().min(0).max(100000).optional(),
     hoist_message_tools: z.boolean().optional(),
     tls_insecure_skip_verify: z.boolean().optional(),
     no_charge_empty_failure: z.boolean().optional(),
@@ -486,7 +485,6 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   proxy: '',
   http_protocol: HTTP_PROTOCOL_AUTO,
   http2_connection_shards: 1,
-  max_concurrent_requests: 0,
   tls_insecure_skip_verify: false,
   no_charge_empty_failure: false,
   pass_through_body_enabled: false,
@@ -543,8 +541,7 @@ export function transformChannelToFormDefaults(
     proxy: '',
     http_protocol: HTTP_PROTOCOL_AUTO as 'auto' | 'http1',
     http2_connection_shards: 1,
-    max_concurrent_requests: 0,
-    tls_insecure_skip_verify: false,
+      tls_insecure_skip_verify: false,
     no_charge_empty_failure: false,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
@@ -575,7 +572,6 @@ export function transformChannelToFormDefaults(
         proxy: parsed.proxy || '',
         http_protocol: protocol,
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
-        max_concurrent_requests: parsed.max_concurrent_requests || 0,
         tls_insecure_skip_verify: parsed.tls_insecure_skip_verify === true,
         no_charge_empty_failure: parsed.no_charge_empty_failure === true,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
@@ -766,12 +762,6 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
   if (formData.tls_insecure_skip_verify === true) {
     settingObj.tls_insecure_skip_verify = true
-  }
-  const maxConcurrentRequests = formData.max_concurrent_requests ?? 0
-  if (maxConcurrentRequests > 0) {
-    settingObj.max_concurrent_requests = maxConcurrentRequests
-  } else if ('max_concurrent_requests' in settingObj) {
-    delete settingObj.max_concurrent_requests
   }
   if (formData.no_charge_empty_failure === true) {
     settingObj.no_charge_empty_failure = true

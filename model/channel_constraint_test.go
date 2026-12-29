@@ -373,8 +373,6 @@ func TestGetRandomSatisfiedChannelPrefersNonVideo(t *testing.T) {
 	require.NotNil(t, selected)
 	assert.Equal(t, 930001, selected.Id, "a video request only sees video-parsing channels")
 
-	assert.Equal(t, 4, MaxConcurrencyRetryProbes("default", "vm", preference), "the two lanes contribute a tier each")
-	assert.Equal(t, 4, MaxConcurrencyRetryProbes("default", "vm", nil))
 }
 
 func TestGetRandomSatisfiedChannelTextExcludeVideo(t *testing.T) {

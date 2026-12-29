@@ -72,7 +72,7 @@ export const overviewPage: DocPageDef = {
               '视频生成',
               '阿里云百炼 (DashScope)',
               `${BASE_URL}/api/v1/services/aigc/video-generation/video-synthesis`,
-              'wan3.0-video、wan3.0-video-prime',
+              'wan3.0-video、wan3.0-video-prime、happywan-官方满血、happywan、happywan-fixed',
             ],
             [
               '语音合成',

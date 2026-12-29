@@ -337,22 +337,20 @@ func switchCandidatesLocked(group string, model string, filters []dto.ChannelFil
 //   - Tiers pin an attempt to a single priority level, so a top tier holding
 //     only the channel that just answered 429 is exhausted and the attempt
 //     falls back to that same channel.
+//
 //   - The exclusion filter is where "already attempted by this request" lives.
 //     Falling back to the unfiltered list re-admits the refused channel and
 //     spends the remaining budget re-learning the same refusal.
 //
-// skip, when non-nil, marks channels that cannot take another in-flight
-// request right now (each channel carries its own concurrency cap). Those are
-// passed over while any other candidate remains, because landing on a
-// saturated channel turns the refusal switch into a concurrency wait; when
-// every candidate is saturated they stay eligible, since waiting for a slot
-// beats reporting no channel at all.
+//   - The exclusion filter is where "already attempted by this request" lives.
+//     Falling back to the unfiltered list re-admits the refused channel and
+//     spends the remaining budget re-learning the same refusal.
 //
 // It returns (nil, nil) once every candidate has been attempted so the caller
 // can settle on the upstream error it already holds.
-func PickChannelForSwitch(group string, model string, filters []dto.ChannelFilter, skip func(*Channel) bool) (*Channel, error) {
+func PickChannelForSwitch(group string, model string, filters []dto.ChannelFilter) (*Channel, error) {
 	if !common.MemoryCacheEnabled {
-		return pickChannelForSwitchFromDB(group, model, filters, skip)
+		return pickChannelForSwitchFromDB(group, model, filters)
 	}
 
 	channelSyncLock.RLock()
@@ -368,28 +366,10 @@ func PickChannelForSwitch(group string, model string, filters []dto.ChannelFilte
 			channels = append(channels, channel)
 		}
 	}
-	return pickWeightedChannel(dropSaturatedChannels(channels, skip))
+	return pickWeightedChannel(channels)
 }
 
-// dropSaturatedChannels moves channels flagged by skip out of the draw, keeping
-// them only when nothing else is left.
-func dropSaturatedChannels(channels []*Channel, skip func(*Channel) bool) []*Channel {
-	if skip == nil || len(channels) < 2 {
-		return channels
-	}
-	roomy := make([]*Channel, 0, len(channels))
-	for _, channel := range channels {
-		if !skip(channel) {
-			roomy = append(roomy, channel)
-		}
-	}
-	if len(roomy) == 0 {
-		return channels
-	}
-	return roomy
-}
-
-func pickChannelForSwitchFromDB(group string, model string, filters []dto.ChannelFilter, skip func(*Channel) bool) (*Channel, error) {
+func pickChannelForSwitchFromDB(group string, model string, filters []dto.ChannelFilter) (*Channel, error) {
 	var abilities []Ability
 	if err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).Find(&abilities).Error; err != nil {
 		return nil, err
@@ -407,7 +387,7 @@ func pickChannelForSwitchFromDB(group string, model string, filters []dto.Channe
 			channels = append(channels, channel)
 		}
 	}
-	return pickWeightedChannel(dropSaturatedChannels(channels, skip))
+	return pickWeightedChannel(channels)
 }
 
 func CacheGetChannel(id int) (*Channel, error) {

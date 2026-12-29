@@ -128,7 +128,6 @@ export interface ChannelSettings {
   http2_connection_shards?: number
   hoist_message_tools?: boolean
   tls_insecure_skip_verify?: boolean
-  max_concurrent_requests?: number
   no_charge_empty_failure?: boolean
 }
 

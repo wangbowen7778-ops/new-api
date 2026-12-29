@@ -195,7 +195,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			var candidate *model.Channel
 			if param.SwitchAcrossTiers {
 				var switchErr error
-				candidate, switchErr = model.PickChannelForSwitch(autoGroup, param.ModelName, filters, saturatedChannelsSkip)
+				candidate, switchErr = model.PickChannelForSwitch(autoGroup, param.ModelName, filters)
 				if switchErr != nil {
 					return nil, param.TokenGroup, switchErr
 				}
@@ -291,7 +291,7 @@ func pickChannelForSwitch(param *RetryParam, filters []dto.ChannelFilter) (*mode
 			continue
 		}
 		seen[group] = struct{}{}
-		channel, err := model.PickChannelForSwitch(group, param.ModelName, filters, saturatedChannelsSkip)
+		channel, err := model.PickChannelForSwitch(group, param.ModelName, filters)
 		if err != nil || channel != nil {
 			return channel, err
 		}
@@ -438,12 +438,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && !model.ChannelCooling(preferred.Id) {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
 			}
-			// A binding is a preference, not a lock. When the bound channel has
-			// spent its in-flight budget this request goes elsewhere instead of
-			// queueing behind it — but the binding itself is kept, so the warm
-			// cache is still used once the channel frees up.
-			saturated := affinitySatisfied && saturatedChannelsSkip(preferred)
-			if affinitySatisfied && !saturated {
+			if affinitySatisfied {
 				if usingGroup == "auto" {
 					userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 					for _, g := range GetRequestAutoGroups(c, userGroup) {
@@ -452,7 +447,6 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 							common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
 							channel = preferred
 							affinityUsable = true
-							c.Set(ginKeyChannelAffinitySelected, true)
 							MarkChannelAffinityUsed(c, g, preferred.Id)
 							break
 						}
@@ -461,15 +455,13 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 					channel = preferred
 					selectGroup = usingGroup
 					affinityUsable = true
-					c.Set(ginKeyChannelAffinitySelected, true)
 					MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
 				}
 			}
 			// A parked channel is only skipped for a while, so the binding has
 			// to survive the cooldown: dropping it would throw away the warm
-			// cache that the channel still holds. A saturated channel is the
-			// same case: the binding stays and the next request can use it.
-			if !affinityUsable && !saturated && !ShouldKeepChannelAffinityOnChannelDisabled() && !model.ChannelCooling(preferredChannelID) {
+			// cache that the channel still holds.
+			if !affinityUsable && !ShouldKeepChannelAffinityOnChannelDisabled() && !model.ChannelCooling(preferredChannelID) {
 				ClearCurrentChannelAffinityCache(c)
 			}
 			if !affinityUsable && RequestPolicy(c).SessionMode == "strict" {

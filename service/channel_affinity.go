@@ -23,7 +23,6 @@ import (
 
 const (
 	ginKeyChannelAffinityCacheKey    = "channel_affinity_cache_key"
-	ginKeyChannelAffinitySelected    = "channel_affinity_selected"
 	ginKeyChannelAffinityTTLSeconds  = "channel_affinity_ttl_seconds"
 	ginKeyChannelAffinityMeta        = "channel_affinity_meta"
 	ginKeyChannelAffinityLogInfo     = "channel_affinity_log_info"
@@ -614,20 +613,6 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 		return 0, false
 	}
 	return 0, false
-}
-
-// AffinitySelectedForRequest reports whether this attempt is riding a session
-// affinity binding. Such requests are exempt from the per-channel concurrency
-// cap: the binding's entire value is the warm upstream cache, and a concurrency
-// denial would throw that cache away to enforce a limit that exists only to
-// protect arrivals without one.
-func AffinitySelectedForRequest(c *gin.Context) bool {
-	if c == nil {
-		return false
-	}
-	v, ok := c.Get(ginKeyChannelAffinitySelected)
-	b, _ := v.(bool)
-	return ok && b
 }
 
 func ShouldSkipRetryAfterChannelAffinityFailure(c *gin.Context) bool {

@@ -262,11 +262,11 @@ func TestWan3OfficialStyleNormalization(t *testing.T) {
 			"action":         "text_to_video",
 			"requestHeaders": map[string]any{"X-TD-Contract": "td.video.v1"},
 			"requestBody": map[string]any{
-				"model":      "wan3.0-video",
-				"prompt":     "a cat",
-				"duration":   5,
-				"resolution": "720P",
-				"mode":       "text_to_video",
+				"model":              "wan3.0-video",
+				"prompt":             "a cat",
+				"duration":           5,
+				"resolution":         "720P",
+				"mode":               "text_to_video",
 				"_reference_seconds": 3,
 			},
 		})
@@ -317,5 +317,243 @@ func TestWan3OfficialStyleNormalization(t *testing.T) {
 		usage := rendered["usage"].(map[string]any)
 		assert.EqualValues(t, 5, usage["duration"])
 		assert.EqualValues(t, 5, usage["output_video_duration"])
+	})
+
+	t.Run("happywan DashScope edit request converts to Klong /v1/videos", func(t *testing.T) {
+		decoded := decodeOfficial(t, map[string]any{
+			"model": "happywan-官方满血",
+			"input": map[string]any{
+				"prompt": "把@视频1中人物外套换成@图1",
+				"media": []any{
+					map[string]any{"type": "reference_video", "url": "https://cdn.example/src.mp4"},
+					map[string]any{"type": "reference_image", "url": "https://cdn.example/coat.png"},
+					map[string]any{"type": "reference_audio", "url": "https://cdn.example/bgm.mp3"},
+				},
+			},
+			"parameters": map[string]any{
+				"reference_task_type": "edit",
+				"resolution":          "720P",
+				"ratio":               "adaptive",
+				"duration":            -1,
+				"audio":               true,
+				"prompt_extend":       true,
+				"seed":                42,
+			},
+		})
+		assert.Equal(t, "video_edit", decoded["action"])
+
+		reqBody := decoded["requestBody"].(map[string]any)
+		descriptor := submit(t, "", "https://api.klong.lat", reqBody)
+		assert.Equal(t, "https://api.klong.lat/v1/videos", descriptor["url"])
+		headers := descriptor["headers"].(map[string]any)
+		assert.NotContains(t, headers, "X-TD-Contract")
+		assert.NotContains(t, headers, "X-DashScope-Async")
+
+		body := descriptor["body"].(map[string]any)
+		assert.Equal(t, "happywan-官方满血", body["model"])
+		assert.Equal(t, "把@视频1中人物外套换成@图1", body["prompt"])
+		assert.Equal(t, "edit", body["omni_reference_task_type"])
+		assert.Equal(t, "720p", body["resolution"])
+		assert.Equal(t, "adaptive", body["aspect_ratio"])
+		assert.EqualValues(t, -1, body["seconds"])
+		assert.Equal(t, true, body["enable_audio"])
+		assert.EqualValues(t, 42, body["seed"])
+		assert.NotContains(t, body, "prompt_extend")
+		assert.Equal(t, []any{"https://cdn.example/coat.png"}, body["reference_images"])
+		assert.Equal(t, []any{"https://cdn.example/src.mp4"}, body["reference_videos"])
+		assert.Equal(t, []any{"https://cdn.example/bgm.mp3"}, body["reference_audios"])
+
+		// 自动时长 -1 预扣应按模型最大时长 45 秒计算
+		usageVal, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
+			"model":         "happywan-官方满血",
+			"upstreamModel": "happywan-官方满血",
+			"action":        "video_edit",
+			"requestBody":   reqBody,
+		})
+		require.NoError(t, err)
+		usage := roundTrip(t, usageVal)
+		assert.Equal(t, "720P", usage["resolution"])
+		assert.EqualValues(t, 45, usage["seconds"])
+		assert.EqualValues(t, 0, usage["video_ref_seconds"])
+	})
+
+	t.Run("happywan-fixed clamps 4s to 5s, rejects 1080P, and bills per clip", func(t *testing.T) {
+		decoded := decodeOfficial(t, map[string]any{
+			"model": "happywan-fixed",
+			"input": map[string]any{
+				"prompt": "a scenic drone shot",
+				"media": []any{
+					map[string]any{"type": "first_frame", "url": "https://cdn.example/first.png"},
+					map[string]any{"type": "last_frame", "url": "https://cdn.example/last.png"},
+				},
+			},
+			"parameters": map[string]any{
+				"resolution": "480P",
+				"duration":   4,
+				"ratio":      "16:9",
+			},
+		})
+		reqBody := decoded["requestBody"].(map[string]any)
+		descriptor := submit(t, "", "https://api.klong.lat/v1", reqBody)
+		assert.Equal(t, "https://api.klong.lat/v1/videos", descriptor["url"])
+		body := descriptor["body"].(map[string]any)
+		assert.EqualValues(t, 5, body["seconds"])
+		assert.Equal(t, "480p", body["resolution"])
+		assert.Equal(t, "https://cdn.example/first.png", body["first_frame"])
+		assert.Equal(t, "https://cdn.example/last.png", body["last_frame"])
+
+		usageVal, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
+			"model":         "happywan-fixed",
+			"upstreamModel": "happywan-fixed",
+			"action":        "image_to_video",
+			"requestBody":   reqBody,
+		})
+		require.NoError(t, err)
+		usage := roundTrip(t, usageVal)
+		assert.Equal(t, "480P", usage["resolution"])
+		assert.EqualValues(t, 1, usage["requests"])
+
+		// 1080P 应被拒绝
+		_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model":         "happywan-fixed",
+			"upstreamModel": "happywan-fixed",
+			"baseUrl":       "https://api.klong.lat",
+			"apiKey":        "secret",
+			"requestBody": map[string]any{
+				"model": "happywan-fixed", "prompt": "hi", "resolution": "1080P",
+			},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "1080P")
+	})
+
+	t.Run("klong rejects file and link media types", func(t *testing.T) {
+		decoded := decodeOfficial(t, map[string]any{
+			"model": "happywan",
+			"input": map[string]any{
+				"prompt": "make ad",
+				"media":  []any{map[string]any{"type": "file", "url": "https://cdn.example/a.pptx"}},
+			},
+		})
+		_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model":         "happywan",
+			"upstreamModel": "happywan",
+			"baseUrl":       "https://api.klong.lat",
+			"apiKey":        "secret",
+			"requestBody":   decoded["requestBody"],
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "file or link")
+	})
+
+	t.Run("klong waits for final ref-video seconds and settles usage", func(t *testing.T) {
+		reqBody := map[string]any{
+			"model":      "happywan",
+			"prompt":     "ref video",
+			"duration":   10,
+			"resolution": "720P",
+			"input": map[string]any{
+				"media": []any{map[string]any{"type": "reference_video", "url": "https://cdn.example/ref.mp4"}},
+			},
+		}
+		subVal, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", map[string]any{
+			"model":         "happywan",
+			"upstreamModel": "happywan",
+			"baseUrl":       "https://api.klong.lat",
+			"requestBody":   reqBody,
+		}, map[string]any{
+			"body": map[string]any{"id": "vid_klong_1", "status": "queued"},
+		})
+		require.NoError(t, err)
+		sub := roundTrip(t, subVal)
+		assert.Equal(t, "vid_klong_1", sub["taskId"])
+		state := sub["state"]
+		require.NotNil(t, state)
+
+		// 上游返回 completed 但 usage.state 仍是 provisional 时应继续轮询
+		provVal, err := plugin.Engine.Call(t.Context(), "parseTaskResult", map[string]any{
+			"baseUrl": "https://api.klong.lat",
+			"taskId":  "vid_klong_1",
+			"state":   state,
+		}, map[string]any{
+			"id":     "vid_klong_1",
+			"status": "completed",
+			"usage":  map[string]any{"state": "provisional", "seconds": 10},
+		})
+		require.NoError(t, err)
+		prov := roundTrip(t, provVal)
+		assert.Equal(t, "IN_PROGRESS", prov["status"])
+		assert.Equal(t, "99%", prov["progress"])
+
+		// 上游返回 final usage 后完成并结算参考视频秒数
+		finalBody := map[string]any{
+			"id":         "vid_klong_1",
+			"status":     "completed",
+			"resolution": "720p",
+			"usage":      map[string]any{"state": "final", "seconds": 10, "reference_video_seconds": 5.4},
+		}
+		doneVal, err := plugin.Engine.Call(t.Context(), "parseTaskResult", map[string]any{
+			"baseUrl": "https://api.klong.lat",
+			"taskId":  "vid_klong_1",
+			"state":   state,
+		}, finalBody)
+		require.NoError(t, err)
+		done := roundTrip(t, doneVal)
+		assert.Equal(t, "SUCCESS", done["status"])
+
+		settleVal, err := plugin.Engine.Call(t.Context(), "extractUsageOnComplete",
+			map[string]any{"state": state, "data": finalBody},
+			map[string]any{"status": "SUCCESS"},
+			finalBody,
+		)
+		require.NoError(t, err)
+		settled := roundTrip(t, settleVal)
+		assert.Equal(t, "720P", settled["resolution"])
+		assert.EqualValues(t, 10, settled["seconds"])
+		assert.EqualValues(t, 5, settled["video_ref_seconds"])
+	})
+
+	t.Run("happywan multipart direct upload maps files to dataUrl placeholders", func(t *testing.T) {
+		val, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+			"model":         "happywan",
+			"upstreamModel": "happywan",
+			"body": map[string]any{
+				"kind": "multipart",
+				"fields": map[string]any{
+					"model":      []any{"happywan"},
+					"prompt":     []any{"local upload"},
+					"seconds":    []any{"6"},
+					"resolution": []any{"720p"},
+				},
+				"files": []any{
+					map[string]any{
+						"field":    "reference_images",
+						"ref":      "file_img_1",
+						"filename": "scene.png",
+						"mimeType": "image/png",
+						"size":     1024,
+					},
+					map[string]any{
+						"field":    "reference_videos",
+						"ref":      "file_vid_1",
+						"filename": "motion.mp4",
+						"mimeType": "video/mp4",
+						"size":     2048,
+					},
+				},
+			},
+		})
+		require.NoError(t, err)
+		decoded := roundTrip(t, val)
+		reqBody := decoded["requestBody"].(map[string]any)
+		descriptor := submit(t, "", "https://api.klong.lat", reqBody)
+		body := descriptor["body"].(map[string]any)
+		imgs := body["reference_images"].([]any)
+		require.Len(t, imgs, 1)
+		assert.Equal(t, "file_img_1", imgs[0].(map[string]any)["__fileRef"])
+		assert.Equal(t, "dataUrl", imgs[0].(map[string]any)["encoding"])
+		vids := body["reference_videos"].([]any)
+		require.Len(t, vids, 1)
+		assert.Equal(t, "file_vid_1", vids[0].(map[string]any)["__fileRef"])
 	})
 }

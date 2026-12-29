@@ -862,13 +862,639 @@ console.log(await resp.json())`,
   ],
 }
 
+export const videoHappyWanPage: DocPageDef = {
+  id: 'video-happywan',
+  category: 'video',
+  title: 'HappyWan 视频生成（百炼官方协议）',
+  subtitle:
+    '复用与 Wan 3.0 一致的阿里云百炼（DashScope）异步协议调用 HappyWan 全系长视频模型，支持 4~45 秒超长镜头、首尾帧过渡、50 图 + 10 视频 + 10 音频多模态参考以及视频编辑与延长。',
+  badge: '45秒长视频',
+  models: ['happywan-官方满血', 'happywan', 'happywan-fixed'],
+  sections: [
+    {
+      id: 'happywan-models',
+      title: 'HappyWan 型号对比与选型',
+      summary:
+        '三款型号共用同一套 DashScope 异步提交与任务查询接口，按业务对时长、分辨率、编辑/延长与计费方式的诉求选择对应模型。',
+      extraTables: [
+        {
+          title: 'HappyWan 三款型号核心规格',
+          columns: [
+            '模型名称 (model)',
+            '计费方式',
+            '时长范围',
+            '分辨率档位',
+            '多模态参考上限',
+            '首尾帧 & 编辑延长',
+          ],
+          rows: [
+            [
+              'happywan-官方满血',
+              '按秒计费（含参考视频按实测秒数叠加）',
+              '4~45 秒（含参考视频支持 -1 自动匹配）',
+              '480P / 720P（默认）/ 1080P',
+              '50 图 + 10 视频 + 10 音频（合计 ≤ 70，单段 2~45s）',
+              '支持首尾帧 + 视频编辑（edit）+ 视频延长（extend）',
+            ],
+            [
+              'happywan',
+              '按秒计费（含参考视频按实测秒数叠加）',
+              '4~45 秒',
+              '480P（默认）/ 720P / 1080P',
+              '50 图 + 10 视频 + 10 音频（合计 ≤ 70，单段 1.8~45.2s）',
+              '支持首尾帧（仅常规生成，不含 edit / extend）',
+            ],
+            [
+              'happywan-fixed',
+              '纯按条一口价（携带参考视频不加收）',
+              '5~45 秒同价（传 4 自动按 5 秒处理）',
+              '480P / 720P（默认）',
+              '50 图 + 10 视频 + 10 音频（合计 ≤ 70，单段 ≤ 45s）',
+              '支持首尾帧（仅常规生成，不含 edit / extend）',
+            ],
+          ],
+        },
+      ],
+    },
+    {
+      id: 'happywan-submit',
+      title: '创建 HappyWan 视频生成任务',
+      summary:
+        '与 Wan 3.0 相同，异步提交任务需携带 X-DashScope-Async: enable 请求头。提交成功后返回 task_id，再通过「异步任务查询与结果下载」接口轮询获取成片。',
+      method: 'POST',
+      endpoint: WAN3_ENDPOINT,
+      protocolTag: 'DashScope 异步协议',
+      headers: [
+        {
+          name: 'X-DashScope-Async',
+          value: 'enable',
+          description: '必填，开启百炼异步任务模式',
+        },
+        {
+          name: 'Authorization',
+          value: 'Bearer sk-你的令牌',
+          description: '平台 API Key',
+        },
+        {
+          name: 'Content-Type',
+          value: 'application/json',
+          description: 'JSON 请求体',
+        },
+      ],
+      callouts: [
+        {
+          tone: 'tip',
+          title: '素材传入与本地文件直传',
+          items: [
+            'DashScope 协议下，input.media[].url 支持公网 HTTP(S) URL 与 Base64 Data URL。',
+            '如需直接上传本地文件（multipart/form-data），也可调用 POST https://www.shwll.cn/v1/videos 传入 first_frame / last_frame / reference_images / reference_videos / reference_audios 字段。',
+          ],
+        },
+        {
+          tone: 'warning',
+          title: '使用限制与计费说明',
+          items: [
+            '首尾帧（first_frame / last_frame）不能与参考素材（reference_image / reference_video / reference_audio）混用；传尾帧必须同时传首帧。',
+            '不能仅单独传入参考音频（reference_audio），传音频时须至少附带 1 张参考图或 1 段参考视频。',
+            'HappyWan 暂不支持 file（文档生视频）和 link（网页链接生视频），该能力请使用 Wan 3.0。',
+            'happywan-官方满血 携带参考视频并传 duration: -1 时，提交阶段按 45 秒预扣额度，任务完成后按实测输出秒数与参考视频秒数自动多退少补。',
+          ],
+        },
+      ],
+      scenarios: [
+        {
+          id: 'happywan-t2v',
+          title: '场景一：文生视频 (Text-to-Video)',
+          description:
+            '仅传入 input.prompt，支持生成 4~45 秒连续长镜头。',
+          badge: '文生视频',
+          snippets: [
+            {
+              id: 'happywan-t2v-curl',
+              label: 'cURL',
+              language: 'curl',
+              code: `curl --location '${WAN3_ENDPOINT}' \\
+    -H 'X-DashScope-Async: enable' \\
+    -H "Authorization: Bearer sk-你的令牌" \\
+    -H 'Content-Type: application/json' \\
+    -d '{
+    "model": "happywan",
+    "input": {
+        "prompt": "清晨薄雾笼罩的高山湖泊，阳光穿透云层洒在水面，航拍缓慢推进，电影级画质"
+    },
+    "parameters": {
+        "resolution": "720P",
+        "ratio": "16:9",
+        "duration": 10,
+        "audio": true
+    }
+}'`,
+            },
+            {
+              id: 'happywan-t2v-python',
+              label: 'Python',
+              language: 'python',
+              code: `import requests
+
+resp = requests.post(
+    "${WAN3_ENDPOINT}",
+    headers={
+        "X-DashScope-Async": "enable",
+        "Authorization": "Bearer sk-你的令牌",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": "happywan",
+        "input": {
+            "prompt": "清晨薄雾笼罩的高山湖泊，阳光穿透云层洒在水面，航拍缓慢推进，电影级画质"
+        },
+        "parameters": {
+            "resolution": "720P",
+            "ratio": "16:9",
+            "duration": 10,
+            "audio": True,
+        },
+    },
+    timeout=60,
+)
+resp.raise_for_status()
+print("task_id:", resp.json()["output"]["task_id"])`,
+            },
+            {
+              id: 'happywan-t2v-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `const resp = await fetch('${WAN3_ENDPOINT}', {
+  method: 'POST',
+  headers: {
+    'X-DashScope-Async': 'enable',
+    Authorization: 'Bearer sk-你的令牌',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    model: 'happywan',
+    input: {
+      prompt:
+        '清晨薄雾笼罩的高山湖泊，阳光穿透云层洒在水面，航拍缓慢推进，电影级画质',
+    },
+    parameters: {
+      resolution: '720P',
+      ratio: '16:9',
+      duration: 10,
+      audio: true,
+    },
+  }),
+})
+
+const data = await resp.json()
+console.log('task_id:', data.output.task_id)`,
+            },
+          ],
+          responseExample: `{
+  "output": {
+    "task_status": "PENDING",
+    "task_id": "0385dc79-5ff8-4d82-bcb6-xxxxxx"
+  },
+  "request_id": "4909100c-7b5a-9f92-bfe5-xxxxxx"
+}`,
+        },
+        {
+          id: 'happywan-first-last-frame',
+          title: '场景二：首尾帧生视频 (First & Last Frame)',
+          description:
+            'HappyWan 全系均支持首尾帧过渡，长镜头（20~45 秒）可选用 happywan-fixed 享受纯按条一口价。',
+          badge: '首尾帧',
+          snippets: [
+            {
+              id: 'happywan-flf-curl',
+              label: 'cURL',
+              language: 'curl',
+              code: `curl --location '${WAN3_ENDPOINT}' \\
+    -H 'X-DashScope-Async: enable' \\
+    -H "Authorization: Bearer sk-你的令牌" \\
+    -H 'Content-Type: application/json' \\
+    -d '{
+    "model": "happywan-fixed",
+    "input": {
+        "prompt": "镜头从清晨阳光洒满的古镇石板路平滑延时过渡到华灯初上的夜景",
+        "media": [
+            {
+                "type": "first_frame",
+                "url": "https://example.com/morning.jpg"
+            },
+            {
+                "type": "last_frame",
+                "url": "https://example.com/night.jpg"
+            }
+        ]
+    },
+    "parameters": {
+        "resolution": "720P",
+        "ratio": "16:9",
+        "duration": 15
+    }
+}'`,
+            },
+            {
+              id: 'happywan-flf-python',
+              label: 'Python',
+              language: 'python',
+              code: `import requests
+
+resp = requests.post(
+    "${WAN3_ENDPOINT}",
+    headers={
+        "X-DashScope-Async": "enable",
+        "Authorization": "Bearer sk-你的令牌",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": "happywan-fixed",
+        "input": {
+            "prompt": "镜头从清晨阳光洒满的古镇石板路平滑延时过渡到华灯初上的夜景",
+            "media": [
+                {"type": "first_frame", "url": "https://example.com/morning.jpg"},
+                {"type": "last_frame", "url": "https://example.com/night.jpg"},
+            ],
+        },
+        "parameters": {
+            "resolution": "720P",
+            "ratio": "16:9",
+            "duration": 15,
+        },
+    },
+    timeout=60,
+)
+resp.raise_for_status()
+print(resp.json())`,
+            },
+            {
+              id: 'happywan-flf-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `const resp = await fetch('${WAN3_ENDPOINT}', {
+  method: 'POST',
+  headers: {
+    'X-DashScope-Async': 'enable',
+    Authorization: 'Bearer sk-你的令牌',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    model: 'happywan-fixed',
+    input: {
+      prompt: '镜头从清晨阳光洒满的古镇石板路平滑延时过渡到华灯初上的夜景',
+      media: [
+        { type: 'first_frame', url: 'https://example.com/morning.jpg' },
+        { type: 'last_frame', url: 'https://example.com/night.jpg' },
+      ],
+    },
+    parameters: {
+      resolution: '720P',
+      ratio: '16:9',
+      duration: 15,
+    },
+  }),
+})
+
+console.log(await resp.json())`,
+            },
+          ],
+        },
+        {
+          id: 'happywan-multi-ref',
+          title: '场景三：多模态参考生视频（多图 + 参考视频 + 参考音频）',
+          description:
+            '最多可组合 50 张参考图、10 段参考视频和 10 段参考音频（合计 ≤ 70），用于多角色一致性编排与长镜头演绎。',
+          badge: '多模态参考',
+          snippets: [
+            {
+              id: 'happywan-ref-curl',
+              label: 'cURL',
+              language: 'curl',
+              code: `curl --location '${WAN3_ENDPOINT}' \\
+    -H 'X-DashScope-Async: enable' \\
+    -H "Authorization: Bearer sk-你的令牌" \\
+    -H 'Content-Type: application/json' \\
+    -d '{
+    "model": "happywan",
+    "input": {
+        "prompt": "参考@图1中的主角造型与@图2的场景色调，结合@视频1的运镜节奏与背景音乐完成长镜头演绎",
+        "media": [
+            {
+                "type": "reference_image",
+                "url": "https://example.com/character.jpg"
+            },
+            {
+                "type": "reference_image",
+                "url": "https://example.com/scene.jpg"
+            },
+            {
+                "type": "reference_video",
+                "url": "https://example.com/motion_ref.mp4"
+            },
+            {
+                "type": "reference_audio",
+                "url": "https://example.com/bgm_clip.mp3"
+            }
+        ]
+    },
+    "parameters": {
+        "resolution": "1080P",
+        "ratio": "16:9",
+        "duration": 10
+    }
+}'`,
+            },
+            {
+              id: 'happywan-ref-python',
+              label: 'Python',
+              language: 'python',
+              code: `import requests
+
+resp = requests.post(
+    "${WAN3_ENDPOINT}",
+    headers={
+        "X-DashScope-Async": "enable",
+        "Authorization": "Bearer sk-你的令牌",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": "happywan",
+        "input": {
+            "prompt": "参考@图1中的主角造型与@图2的场景色调，结合@视频1的运镜节奏与背景音乐完成长镜头演绎",
+            "media": [
+                {"type": "reference_image", "url": "https://example.com/character.jpg"},
+                {"type": "reference_image", "url": "https://example.com/scene.jpg"},
+                {"type": "reference_video", "url": "https://example.com/motion_ref.mp4"},
+                {"type": "reference_audio", "url": "https://example.com/bgm_clip.mp3"},
+            ],
+        },
+        "parameters": {
+            "resolution": "1080P",
+            "ratio": "16:9",
+            "duration": 10,
+        },
+    },
+    timeout=60,
+)
+resp.raise_for_status()
+print(resp.json())`,
+            },
+            {
+              id: 'happywan-ref-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `const resp = await fetch('${WAN3_ENDPOINT}', {
+  method: 'POST',
+  headers: {
+    'X-DashScope-Async': 'enable',
+    Authorization: 'Bearer sk-你的令牌',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    model: 'happywan',
+    input: {
+      prompt:
+        '参考@图1中的主角造型与@图2的场景色调，结合@视频1的运镜节奏与背景音乐完成长镜头演绎',
+      media: [
+        { type: 'reference_image', url: 'https://example.com/character.jpg' },
+        { type: 'reference_image', url: 'https://example.com/scene.jpg' },
+        { type: 'reference_video', url: 'https://example.com/motion_ref.mp4' },
+        { type: 'reference_audio', url: 'https://example.com/bgm_clip.mp3' },
+      ],
+    },
+    parameters: {
+      resolution: '1080P',
+      ratio: '16:9',
+      duration: 10,
+    },
+  }),
+})
+
+console.log(await resp.json())`,
+            },
+          ],
+        },
+        {
+          id: 'happywan-edit-extend',
+          title: '场景四：视频编辑与视频延长（happywan-官方满血专属）',
+          description:
+            '通过 parameters.reference_task_type 指定 "edit"（视频编辑）或 "extend"（视频延长），支持 duration: -1 自动匹配参考视频时长与 ratio: "adaptive" 自动跟随原画幅。',
+          badge: '编辑 / 延长',
+          snippets: [
+            {
+              id: 'happywan-edit-curl',
+              label: 'cURL',
+              language: 'curl',
+              code: `curl --location '${WAN3_ENDPOINT}' \\
+    -H 'X-DashScope-Async: enable' \\
+    -H "Authorization: Bearer sk-你的令牌" \\
+    -H 'Content-Type: application/json' \\
+    -d '{
+    "model": "happywan-官方满血",
+    "input": {
+        "prompt": "将@视频1中人物的外套替换为@图1中的酒红色风衣，背景改为黄昏雨后的霓虹街道，保持原有动作和运镜节奏不变",
+        "media": [
+            {
+                "type": "reference_video",
+                "url": "https://example.com/source_clip.mp4"
+            },
+            {
+                "type": "reference_image",
+                "url": "https://example.com/red_coat.png"
+            }
+        ]
+    },
+    "parameters": {
+        "reference_task_type": "edit",
+        "resolution": "720P",
+        "ratio": "adaptive",
+        "duration": -1
+    }
+}'`,
+            },
+            {
+              id: 'happywan-edit-python',
+              label: 'Python',
+              language: 'python',
+              code: `import requests
+
+resp = requests.post(
+    "${WAN3_ENDPOINT}",
+    headers={
+        "X-DashScope-Async": "enable",
+        "Authorization": "Bearer sk-你的令牌",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": "happywan-官方满血",
+        "input": {
+            "prompt": "将@视频1中人物的外套替换为@图1中的酒红色风衣，背景改为黄昏雨后的霓虹街道，保持原有动作和运镜节奏不变",
+            "media": [
+                {"type": "reference_video", "url": "https://example.com/source_clip.mp4"},
+                {"type": "reference_image", "url": "https://example.com/red_coat.png"},
+            ],
+        },
+        "parameters": {
+            "reference_task_type": "edit",
+            "resolution": "720P",
+            "ratio": "adaptive",
+            "duration": -1,
+        },
+    },
+    timeout=60,
+)
+resp.raise_for_status()
+print(resp.json())`,
+            },
+            {
+              id: 'happywan-edit-node',
+              label: 'Node.js',
+              language: 'nodejs',
+              code: `const resp = await fetch('${WAN3_ENDPOINT}', {
+  method: 'POST',
+  headers: {
+    'X-DashScope-Async': 'enable',
+    Authorization: 'Bearer sk-你的令牌',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    model: 'happywan-官方满血',
+    input: {
+      prompt:
+        '将@视频1中人物的外套替换为@图1中的酒红色风衣，背景改为黄昏雨后的霓虹街道，保持原有动作和运镜节奏不变',
+      media: [
+        { type: 'reference_video', url: 'https://example.com/source_clip.mp4' },
+        { type: 'reference_image', url: 'https://example.com/red_coat.png' },
+      ],
+    },
+    parameters: {
+      reference_task_type: 'edit',
+      resolution: '720P',
+      ratio: 'adaptive',
+      duration: -1,
+    },
+  }),
+})
+
+console.log(await resp.json())`,
+            },
+          ],
+        },
+      ],
+      paramTableTitle: '请求体参数说明（DashScope 官方协议规范）',
+      params: [
+        {
+          name: 'model',
+          type: 'string',
+          required: true,
+          description:
+            '模型名称：happywan-官方满血、happywan 或 happywan-fixed',
+        },
+        {
+          name: 'input.prompt',
+          type: 'string',
+          description:
+            '文本提示词（与 input.media 至少提供一项）；happywan-官方满血 最长 20,000 字符，happywan-fixed 常规 15,000 / 首尾帧 5,000，happywan 常规 10,000 / 首尾帧 5,000',
+        },
+        {
+          name: 'input.media',
+          type: 'array<object>',
+          description:
+            '多模态素材数组，合计最多 70 项；每项包含 type 与 url（支持公网 URL 或 Base64 Data URL）',
+        },
+        {
+          name: 'parameters.reference_task_type',
+          type: 'string',
+          defaultValue: 'auto',
+          description:
+            '任务模式（仅 happywan-官方满血 支持 edit / extend）：auto、generate、reference、edit、extend；edit / extend 须携带参考视频且不可与首尾帧混用',
+        },
+        {
+          name: 'parameters.resolution',
+          type: 'string',
+          defaultValue: '720P / 480P',
+          description:
+            '分辨率档位：happywan-官方满血 支持 480P / 720P（默认）/ 1080P；happywan 支持 480P（默认）/ 720P / 1080P；happywan-fixed 仅支持 480P / 720P（默认）',
+        },
+        {
+          name: 'parameters.ratio',
+          type: 'string',
+          defaultValue: 'adaptive',
+          description:
+            '画面宽高比：16:9、9:16、1:1、4:3、3:4、21:9；happywan 与 happywan-官方满血 另支持 adaptive（happywan-fixed 传 adaptive 自动回退 16:9）',
+        },
+        {
+          name: 'parameters.duration',
+          type: 'integer',
+          defaultValue: '5',
+          description:
+            '视频时长（秒）：happywan / happywan-官方满血 支持 4~45（happywan-官方满血 带参考视频时额外支持 -1 自动匹配）；happywan-fixed 支持 5~45 同价（传 4 自动按 5 秒处理）',
+        },
+        {
+          name: 'parameters.audio',
+          type: 'boolean',
+          defaultValue: 'true',
+          description: '是否同步生成原生音轨（环境音、音效与人声）',
+        },
+        {
+          name: 'parameters.seed',
+          type: 'integer',
+          description: '可选随机数种子，用于复现画面效果',
+        },
+        {
+          name: 'parameters.watermark',
+          type: 'boolean',
+          defaultValue: 'false',
+          description: '是否在输出视频中叠加水印',
+        },
+      ],
+      extraTables: [
+        {
+          title: 'input.media 素材类型与数量上限（HappyWan 全系）',
+          columns: ['type 取值', '数量上限', '用途与约束说明'],
+          rows: [
+            ['first_frame', '1', '首帧图片，用于图生视频或首尾帧起始画面'],
+            [
+              'last_frame',
+              '1',
+              '尾帧图片，必须与 first_frame 成对传入，不可与参考素材混用',
+            ],
+            [
+              'reference_image',
+              '50',
+              '参考图片（单张 ≤ 30 MB，边长 240~8000 px，不额外收费）',
+            ],
+            [
+              'reference_video',
+              '10',
+              '参考视频（happywan-官方满血 单段 2~45s，happywan / happywan-fixed 单段 1.8~45.2s，URL ≤ 200 MB）',
+            ],
+            [
+              'reference_audio',
+              '10',
+              '参考音频（不可单独传入，须至少附带 1 张参考图或 1 段参考视频，不额外收费）',
+            ],
+          ],
+        },
+      ],
+    },
+  ],
+}
+
 export const videoWan3QueryPage: DocPageDef = {
   id: 'video-wan3-query',
   category: 'video',
   title: '异步任务查询与结果下载',
   subtitle:
-    '根据视频创建接口返回的 task_id 轮询任务状态，待任务状态变为 SUCCEEDED 后即可提取 video_url 下载成片。',
-  models: ['wan3.0-video', 'wan3.0-video-prime'],
+    '根据视频创建接口返回的 task_id 轮询任务状态，待任务状态变为 SUCCEEDED 后即可提取 video_url 下载成片。适用于 Wan 3.0 与 HappyWan 全系模型。',
+  models: [
+    'wan3.0-video',
+    'wan3.0-video-prime',
+    'happywan-官方满血',
+    'happywan',
+    'happywan-fixed',
+  ],
   sections: [
     {
       id: 'wan3-task-query',

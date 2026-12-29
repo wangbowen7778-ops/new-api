@@ -50,6 +50,5 @@ func TestGetRandomSatisfiedChannelSkipsExcludedChannels(t *testing.T) {
 	}
 
 	require.Equal(t, 2, RetryChannelCount("g", "m", nil), "every candidate channel counts once")
-	require.Equal(t, 1, MaxConcurrencyRetryProbes("g", "m", nil), "both channels share one priority tier")
 	require.Equal(t, 0, RetryChannelCount("g", "missing", nil))
 }

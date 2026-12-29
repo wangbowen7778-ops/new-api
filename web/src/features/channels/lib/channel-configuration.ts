@@ -53,7 +53,6 @@ const CONFIGURATION_BLOCKS = {
     fields: [
       'priority',
       'weight',
-      'max_concurrent_requests',
       'test_model',
       'auto_ban',
     ],
@@ -170,7 +169,6 @@ export function getChannelConfigurationState(
     routingStrategy: Boolean(
       values.priority ||
       values.weight ||
-      (values.max_concurrent_requests ?? 0) > 0 ||
       values.test_model?.trim() ||
       (values.auto_ban ?? 1) !== 1
     ),

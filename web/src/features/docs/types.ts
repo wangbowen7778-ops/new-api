@@ -99,6 +99,7 @@ export type DocPageId =
   | 'image-generation'
   | 'image-edit'
   | 'video-wan3'
+  | 'video-happywan'
   | 'video-wan3-query'
   | 'audio-tts'
   | 'audio-realtime'

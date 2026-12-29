@@ -210,17 +210,6 @@ func satisfiedCandidates(group string, modelName string, filters []dto.ChannelFi
 	return candidates, requestsNonVideoPreference(filters)
 }
 
-// MaxConcurrencyRetryProbes counts the distinct priority tiers among the
-// enabled channels serving (group, modelName) after the request's channel
-// filters, so the concurrency-wait loop can cycle its tier index across all
-// of them. The ordering of buildPriorityTiers makes that index walk the
-// preferred lane first, so a non-video request probes every non-video tier
-// before it reaches a video-only one.
-func MaxConcurrencyRetryProbes(group string, modelName string, filters []dto.ChannelFilter) int {
-	candidates, preferNonVideo := satisfiedCandidates(group, modelName, filters)
-	return len(buildPriorityTiers(candidates, preferNonVideo))
-}
-
 // RetryChannelCount counts the channels a retry can reach for (group,
 // modelName) after the request's filters. A 429 never served the request, so
 // its switch budget is one probe per channel and every channel is tried once

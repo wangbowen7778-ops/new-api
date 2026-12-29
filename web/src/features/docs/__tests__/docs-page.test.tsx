@@ -60,6 +60,16 @@ test('switches across Video (Wan 3.0), Image (gpt-image-2.5-flare), and Audio (q
   expect(screen.getByText('X-DashScope-Async')).toBeInTheDocument()
   expect(screen.getByText(/glass\.pptx/)).toBeInTheDocument()
 
+  // Switch to HappyWan page inside Video Models
+  await user.click(
+    screen.getByRole('button', { name: 'HappyWan 视频生成（百炼官方协议）' })
+  )
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+    'HappyWan 视频生成（百炼官方协议）'
+  )
+  expect(screen.getAllByText('happywan-官方满血').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('happywan-fixed').length).toBeGreaterThan(0)
+
   // Switch to Image Models (gpt-image-2.5-flare)
   await user.click(screen.getByRole('button', { name: 'Image Models' }))
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(

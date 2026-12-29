@@ -68,11 +68,10 @@ func TestPickChannelForSwitchVisitsEveryPriorityTier(t *testing.T) {
 	})
 
 	require.Equal(t, 3, RetryChannelCount("g", "m", nil), "a refusal budget covers every channel")
-	require.Equal(t, 3, MaxConcurrencyRetryProbes("g", "m", nil), "three priorities means three tiers")
 
 	tried := make([]int, 0, len(ids))
 	for range len(ids) {
-		channel, err := PickChannelForSwitch("g", "m", excludeFilter(tried...), nil)
+		channel, err := PickChannelForSwitch("g", "m", excludeFilter(tried...))
 		require.NoError(t, err)
 		require.NotNil(t, channel, "every not-yet-tried channel must stay reachable, tried=%v", tried)
 		require.NotContains(t, tried, channel.Id, "the refused channel must not be drawn again")
@@ -81,7 +80,7 @@ func TestPickChannelForSwitchVisitsEveryPriorityTier(t *testing.T) {
 
 	require.ElementsMatch(t, ids, tried, "the switch must visit every channel of the group exactly once")
 
-	channel, err := PickChannelForSwitch("g", "m", excludeFilter(tried...), nil)
+	channel, err := PickChannelForSwitch("g", "m", excludeFilter(tried...))
 	require.NoError(t, err)
 	require.Nil(t, channel, "an exhausted switch reports no channel instead of falling back to a tried one")
 }
@@ -105,7 +104,7 @@ func TestGetRandomSatisfiedChannelFallsBackWhenAllExcluded(t *testing.T) {
 	}
 
 	for range 10 {
-		channel, err := PickChannelForSwitch("g", "m", excludeFilter(920011, 920012), nil)
+		channel, err := PickChannelForSwitch("g", "m", excludeFilter(920011, 920012))
 		require.NoError(t, err)
 		require.Nil(t, channel, "the switch reports exhaustion instead of re-admitting a tried channel")
 	}
@@ -121,41 +120,13 @@ func TestPickChannelForSwitchWalksSiblingsOfOneTier(t *testing.T) {
 		switchTestChannel(920024, 0),
 	})
 
-	require.Equal(t, 1, MaxConcurrencyRetryProbes("g", "m", nil))
-
 	tried := make([]int, 0, len(ids))
 	for range len(ids) {
-		channel, err := PickChannelForSwitch("g", "m", excludeFilter(tried...), nil)
+		channel, err := PickChannelForSwitch("g", "m", excludeFilter(tried...))
 		require.NoError(t, err)
 		require.NotNil(t, channel)
 		require.NotContains(t, tried, channel.Id)
 		tried = append(tried, channel.Id)
 	}
 	require.ElementsMatch(t, ids, tried)
-}
-
-// Each channel carries its own concurrency cap, so a switch has to pass over a
-// saturated candidate instead of walking into its cap and stalling there.
-func TestPickChannelForSwitchSkipsSaturatedChannels(t *testing.T) {
-	ids := []int{920031, 920032}
-	installSwitchTestChannels(t, "g", "m", ids, []*Channel{
-		switchTestChannel(920031, 0),
-		switchTestChannel(920032, 0),
-	})
-
-	saturated := func(ch *Channel) bool { return ch.Id == 920031 }
-	for range 20 {
-		channel, err := PickChannelForSwitch("g", "m", nil, saturated)
-		require.NoError(t, err)
-		require.NotNil(t, channel)
-		require.Equal(t, 920032, channel.Id, "the saturated channel must lose the draw")
-	}
-
-	// Every candidate saturated: waiting for a slot must still be possible,
-	// otherwise the request would report "no available channel" instead.
-	allSaturated := func(*Channel) bool { return true }
-	channel, err := PickChannelForSwitch("g", "m", nil, allSaturated)
-	require.NoError(t, err)
-	require.NotNil(t, channel, "one candidate is still returned when all are saturated")
-	require.Contains(t, ids, channel.Id)
 }
