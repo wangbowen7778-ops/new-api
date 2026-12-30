@@ -28,6 +28,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 
 import { SettingsCard } from '../components/settings-card'
 import { safeNumberFieldProps } from '../utils/numeric-field'
@@ -74,7 +75,32 @@ export function RetrySection() {
                 />
               </FormControl>
               <FormDescription>
-                {t('Any status not listed switches to another channel.')}
+                {t('Any status listed switches to another channel.')}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name='AutomaticRetryErrorKeywords'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Auto-retry error keywords')}</FormLabel>
+              <FormControl>
+                <Textarea
+                  rows={4}
+                  placeholder={t(
+                    'one error code or text fragment per line, e.g. rate_limit_exceeded'
+                  )}
+                  {...field}
+                  onChange={(event) => field.onChange(event.target.value)}
+                />
+              </FormControl>
+              <FormDescription>
+                {t(
+                  'If an upstream error code or message contains any of these keywords (case insensitive), the request switches to another channel.'
+                )}
               </FormDescription>
               <FormMessage />
             </FormItem>

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -99,6 +100,29 @@ func (p *RetryParam) IncreaseRetry() {
 
 func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
+}
+
+// PrepareSwitch makes a retry move to channels this request has not tried yet.
+// Selection takes the highest remaining priority tier first, so channels of
+// one priority are exhausted before the next tier is used; auto groups keep
+// their native cross-priority and cross-group retry order instead.
+func (p *RetryParam) PrepareSwitch() {
+	if p == nil || p.Ctx == nil || p.TokenGroup == "auto" {
+		return
+	}
+	used := p.Ctx.GetStringSlice("use_channel")
+	excluded := make([]int, 0, len(used))
+	for _, usedChannel := range used {
+		if channelID, err := strconv.Atoi(usedChannel); err == nil {
+			excluded = append(excluded, channelID)
+		}
+	}
+	if len(excluded) == 0 {
+		return
+	}
+	p.ExcludeChannelIDs = excluded
+	tier := 0
+	p.TierOverride = &tier
 }
 
 // selectionTier maps the attempt counter to a priority-tier index. TierOverride
@@ -260,7 +284,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		channel, err = model.GetRandomSatisfiedChannel(
 			param.TokenGroup,
 			param.ModelName,
-			max(param.GetRetry()-affinityRetryOffset, 0),
+			param.selectionTier(max(param.GetRetry()-affinityRetryOffset, 0)),
 			filters,
 		)
 	}

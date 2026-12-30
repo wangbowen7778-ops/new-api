@@ -335,11 +335,19 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	} else {
 		retry := &service.RetryParam{Ctx: c, TokenGroup: common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup), ModelName: modelName, RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0)}
 		for ; retry.GetRetry() <= common.RetryTimes; retry.IncreaseRetry() {
+			if retry.GetRetry() > 0 {
+				retry.PrepareSwitch()
+			}
 			var channel *appmodel.Channel
-			channel, apiErr = selectResponsesWSChannel(c, modelName, retry)
-			if apiErr != nil {
+			var selectErr *types.NewAPIError
+			channel, selectErr = selectResponsesWSChannel(c, modelName, retry)
+			if selectErr != nil {
+				if apiErr == nil {
+					apiErr = selectErr
+				}
 				return apiErr
 			}
+			apiErr = nil
 			service.AppendUsedChannel(c, channel.Id)
 			if info == nil {
 				info = relaycommon.GenRelayInfoResponses(c, &create.Request)

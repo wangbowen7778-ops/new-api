@@ -204,10 +204,18 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()
+		if retryParam.GetRetry() > 0 {
+			retryParam.PrepareSwitch()
+		}
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
-			newAPIError = channelErr
+			// Keep the upstream error the request already holds: running out of
+			// untried channels is the normal end of the switch loop, and
+			// replacing it would hide the reason the request failed.
+			if newAPIError == nil {
+				newAPIError = channelErr
+			}
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
@@ -663,6 +671,9 @@ func executeTaskSubmissionWith(
 
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
+		if retryParam.GetRetry() > 0 {
+			retryParam.PrepareSwitch()
+		}
 		relayInfo.RuntimeHeadersOverride = nil
 		relayInfo.UseRuntimeHeadersOverride = false
 
@@ -688,7 +699,11 @@ func executeTaskSubmissionWith(
 			channel, channelErr = getChannel(c, relayInfo, retryParam)
 			if channelErr != nil {
 				logger.LogError(c, channelErr.Error())
-				taskErr = service.TaskErrorWrapperLocal(channelErr.Err, "get_channel_failed", channelErr.StatusCode)
+				// Keep the upstream error from the attempt that just failed
+				// when the untried channels run out.
+				if taskErr == nil {
+					taskErr = service.TaskErrorWrapperLocal(channelErr.Err, "get_channel_failed", channelErr.StatusCode)
+				}
 				break
 			}
 		}
@@ -1016,6 +1031,13 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 		stop.Reason, stop.Source = "attempt_budget_exhausted", "global"
 	case service.GetChannelConstraints(c).SuppressesRetry():
 		stop.Reason, stop.Source = "pinned_channel", "channel_constraint"
+	case !taskErr.LocalError && taskErr.StatusCode/100 != 2 &&
+		!operation_setting.IsAlwaysSkipRetryStatusCode(taskErr.StatusCode) &&
+		operation_setting.ShouldRetryByError(taskErr.Code, taskErr.Message):
+		// An operator keyword that matches the upstream error switches channel;
+		// a task that may already have been accepted (NoRetry, 504/524) or a
+		// local rejection never replays.
+		return service.PolicyDecision{Action: "retry", Reason: "retry_error_matched", Source: "global"}
 	case taskErr.StatusCode == http.StatusTooManyRequests, taskErr.StatusCode == 307:
 		return retry
 	case taskErr.StatusCode/100 == 5:
