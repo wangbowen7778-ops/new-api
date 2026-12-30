@@ -125,6 +125,25 @@ func (p *RetryParam) PrepareSwitch() {
 	p.TierOverride = &tier
 }
 
+// ChannelSwitchAttemptBudget raises the attempt budget for an error-keyword
+// channel switch to the number of candidate channels in the group, so the
+// switch can try every untried channel once regardless of RetryTimes. A group
+// that is empty or "auto" keeps the native budget and ordering.
+func ChannelSwitchAttemptBudget(c *gin.Context, tokenGroup, modelName string, current int) int {
+	if c == nil || tokenGroup == "auto" {
+		return current
+	}
+	group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+	if group == "" || group == "auto" {
+		return current
+	}
+	count := model.RetryChannelCount(group, modelName, GetChannelConstraints(c).Filters)
+	if count > current {
+		return count
+	}
+	return current
+}
+
 // selectionTier maps the attempt counter to a priority-tier index. TierOverride
 // wins when set: the concurrency-wait loop keeps retrying past the tier count,
 // so without an explicit cycle it would clamp to the lowest tier and never

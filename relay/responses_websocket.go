@@ -334,7 +334,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 	} else {
 		retry := &service.RetryParam{Ctx: c, TokenGroup: common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup), ModelName: modelName, RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0)}
-		for ; retry.GetRetry() <= common.RetryTimes; retry.IncreaseRetry() {
+		maxAttempts := common.RetryTimes + 1
+		for ; retry.GetRetry() < maxAttempts; retry.IncreaseRetry() {
 			if retry.GetRetry() > 0 {
 				retry.PrepareSwitch()
 			}
@@ -380,6 +381,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				service.ResetStatusCode(apiErr, c.GetString("status_code_mapping"))
 				info.LastError = apiErr
 				decision := service.DecideRelayRetry(c, apiErr, common.RetryTimes-retry.GetRetry())
+				if decision.Reason == service.DecisionReasonChannelSwitch {
+					maxAttempts = service.ChannelSwitchAttemptBudget(c, retry.TokenGroup, modelName, maxAttempts)
+				}
 				service.RecordPolicyFailure(c, channel.Id, apiErr, decision)
 				service.ProcessChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, info.ApiKey, channel.GetAutoBan()), apiErr, info)
 				if decision.Action == "retry" {

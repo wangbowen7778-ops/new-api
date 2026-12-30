@@ -199,7 +199,8 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	maxAttempts := common.RetryTimes + 1
+	for ; retryParam.GetRetry() < maxAttempts; retryParam.IncreaseRetry() {
 		relayInfo.StreamStatus = nil
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
@@ -264,6 +265,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.LastError = newAPIError
 
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
+		if decision.Reason == service.DecisionReasonChannelSwitch {
+			maxAttempts = service.ChannelSwitchAttemptBudget(c, relayInfo.TokenGroup, relayInfo.OriginModelName, maxAttempts)
+		}
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
 
@@ -669,7 +673,8 @@ func executeTaskSubmissionWith(
 		Retry:       common.GetPointer(0),
 	}
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	maxAttempts := common.RetryTimes + 1
+	for ; retryParam.GetRetry() < maxAttempts; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		if retryParam.GetRetry() > 0 {
 			retryParam.PrepareSwitch()
@@ -737,6 +742,9 @@ func executeTaskSubmissionWith(
 		taskAPIError := taskSubmissionAPIError(taskErr)
 		relayInfo.LastError = taskAPIError
 		decision := decideTaskRetry(c, taskErr, common.RetryTimes-retryParam.GetRetry())
+		if decision.Reason == service.DecisionReasonChannelSwitch && relayInfo.LockedChannel == nil {
+			maxAttempts = service.ChannelSwitchAttemptBudget(c, relayInfo.TokenGroup, relayInfo.OriginModelName, maxAttempts)
+		}
 		service.RecordPolicyFailure(c, channel.Id, taskAPIError, decision)
 		if !taskErr.LocalError {
 			processChannelError(c,
@@ -1027,17 +1035,18 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 		if source := service.RequestPolicy(c).SessionModeSource; source != "" {
 			stop.Source = source
 		}
+	case !service.GetChannelConstraints(c).SuppressesRetry() && !taskErr.LocalError &&
+		taskErr.StatusCode/100 != 2 &&
+		!operation_setting.IsAlwaysSkipRetryStatusCode(taskErr.StatusCode) &&
+		operation_setting.ShouldSwitchChannelByError(taskErr.Code, taskErr.Message):
+		// Operator keywords switch the channel independently of the retry
+		// budget, but a task that may already have been accepted (NoRetry,
+		// 504/524), a pinned channel or a local rejection never replays.
+		return service.PolicyDecision{Action: "retry", Reason: service.DecisionReasonChannelSwitch, Source: "global"}
 	case retryTimes <= 0:
 		stop.Reason, stop.Source = "attempt_budget_exhausted", "global"
 	case service.GetChannelConstraints(c).SuppressesRetry():
 		stop.Reason, stop.Source = "pinned_channel", "channel_constraint"
-	case !taskErr.LocalError && taskErr.StatusCode/100 != 2 &&
-		!operation_setting.IsAlwaysSkipRetryStatusCode(taskErr.StatusCode) &&
-		operation_setting.ShouldRetryByError(taskErr.Code, taskErr.Message):
-		// An operator keyword that matches the upstream error switches channel;
-		// a task that may already have been accepted (NoRetry, 504/524) or a
-		// local rejection never replays.
-		return service.PolicyDecision{Action: "retry", Reason: "retry_error_matched", Source: "global"}
 	case taskErr.StatusCode == http.StatusTooManyRequests, taskErr.StatusCode == 307:
 		return retry
 	case taskErr.StatusCode/100 == 5:

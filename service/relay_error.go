@@ -15,6 +15,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// DecisionReasonChannelSwitch marks a retry triggered by the operator's
+// channel switch keywords. It is independent of the retry budget and lets the
+// request try each remaining candidate channel once.
+const DecisionReasonChannelSwitch = "channel_switch_error_matched"
+
 // DecideRelayRetry is the single retry decision for relay attempts. The reason
 // is recorded in the request policy decision events of the log details.
 func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) PolicyDecision {
@@ -37,6 +42,9 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 	if types.IsSkipRetryError(err) {
 		return PolicyDecision{Action: "stop", Reason: "non_retryable_error", Source: "system"}
 	}
+	if err.StatusCode/100 != 2 && operation_setting.ShouldSwitchChannelByError(string(err.GetErrorCode()), err.Error()) {
+		return PolicyDecision{Action: "retry", Reason: DecisionReasonChannelSwitch, Source: "global"}
+	}
 	if retryTimes <= 0 {
 		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
 	}
@@ -46,9 +54,6 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 	}
 	if code < 100 || code > 599 {
 		return PolicyDecision{Action: "retry", Reason: "unrecognized_status", Source: "system"}
-	}
-	if operation_setting.ShouldRetryByError(string(err.GetErrorCode()), err.Error()) {
-		return PolicyDecision{Action: "retry", Reason: "retry_error_matched", Source: "global"}
 	}
 	if operation_setting.IsAlwaysSkipRetryCode(err.GetErrorCode()) || operation_setting.IsAlwaysSkipRetryStatusCode(code) {
 		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}

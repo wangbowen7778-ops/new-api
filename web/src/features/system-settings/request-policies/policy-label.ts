@@ -32,8 +32,8 @@ export function policyLabel(t: TFunction, value: string): string {
       return t('Status is outside the retry rules')
     case 'retry_status_matched':
       return t('Status matches the retry rules')
-    case 'retry_error_matched':
-      return t('Error code or text matches the retry rules')
+    case 'channel_switch_error_matched':
+      return t('Channel switch keyword matched')
     case 'session_rule_matched':
       return t('Session rule matched')
     case 'channel_selected':

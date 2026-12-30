@@ -185,7 +185,7 @@ func InitOptionMap() {
 	common.OptionMap["AutomaticDisableKeywords"] = operation_setting.AutomaticDisableKeywordsToString()
 	common.OptionMap["AutomaticDisableStatusCodes"] = operation_setting.AutomaticDisableStatusCodesToString()
 	common.OptionMap["AutomaticRetryStatusCodes"] = operation_setting.AutomaticRetryStatusCodesToString()
-	common.OptionMap["AutomaticRetryErrorKeywords"] = operation_setting.AutomaticRetryErrorKeywordsToString()
+	common.OptionMap["ChannelSwitchErrorKeywords"] = operation_setting.ChannelSwitchErrorKeywordsToString()
 	common.OptionMap["ExposeRatioEnabled"] = strconv.FormatBool(ratio_setting.IsExposeRatioEnabled())
 
 	// 自动添加所有注册的模型配置
@@ -716,8 +716,8 @@ func updateOptionMap(key string, value string) (err error) {
 		err = operation_setting.AutomaticDisableStatusCodesFromString(value)
 	case "AutomaticRetryStatusCodes":
 		err = operation_setting.AutomaticRetryStatusCodesFromString(value)
-	case "AutomaticRetryErrorKeywords":
-		operation_setting.AutomaticRetryErrorKeywordsFromString(value)
+	case "ChannelSwitchErrorKeywords":
+		operation_setting.ChannelSwitchErrorKeywordsFromString(value)
 	case "PayMethods":
 		err = operation_setting.UpdatePayMethodsByJsonString(value)
 	case "WaffoPayMethods":

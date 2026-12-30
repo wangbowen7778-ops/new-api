@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { SystemBehaviorSection } from '../general/system-behavior-section'
 import { Channel429PoliciesSection } from '../general/channel-429-policies-section'
+import { ChannelSwitchErrorKeywordsSection } from '../general/channel-switch-error-keywords-section'
 import { EmailSettingsSection } from '../integrations/email-settings-section'
 import { MonitoringSettingsSection } from '../integrations/monitoring-settings-section'
 import { WorkerSettingsSection } from '../integrations/worker-settings-section'
@@ -34,6 +35,17 @@ const OPERATIONS_SECTIONS = [
     build: (settings: OperationsSettings) => (
       <Channel429PoliciesSection
         defaultValues={{ Channel429Policies: settings.Channel429Policies }}
+      />
+    ),
+  },
+  {
+    id: 'channel-switch-keywords',
+    titleKey: 'Channel switch on errors',
+    build: (settings: OperationsSettings) => (
+      <ChannelSwitchErrorKeywordsSection
+        defaultValues={{
+          ChannelSwitchErrorKeywords: settings.ChannelSwitchErrorKeywords,
+        }}
       />
     ),
   },

@@ -49,7 +49,6 @@ const options = {
     },
   ]),
   AutomaticRetryStatusCodes: '429,500-503',
-  AutomaticRetryErrorKeywords: '',
 }
 let currentOptions: Record<string, string>
 let client: QueryClient

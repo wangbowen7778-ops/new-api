@@ -8006,10 +8006,11 @@
     "Zhipu GLM": "智谱GLM",
     "Zhipu V4": "智谱 V4",
     "Zoom": "缩放",
-    "Auto-retry error keywords": "自动重试错误码/关键词",
     "one error code or text fragment per line, e.g. rate_limit_exceeded": "每行一个错误码或文本片段，例如 rate_limit_exceeded",
-    "If an upstream error code or message contains any of these keywords (case insensitive), the request switches to another channel.": "上游错误码或错误消息包含任一关键词（不区分大小写）时，切换到其他渠道重试。",
     "Any status listed switches to another channel.": "列出的状态码会切换到其他渠道重试。",
-    "Error code or text matches the retry rules": "错误码或文本命中重试规则"
+    "Channel switch on errors": "报错自动切渠道",
+    "Channel switch on error keywords": "报错自动切渠道关键词",
+    "One keyword per line, case insensitive. When an upstream error code or message contains any of these keywords, the request switches to another channel of the same group in priority order. This switch does not use the retry budget or the auto-retry status codes. Leave empty to disable.": "每行一条关键词，不区分大小写；上游错误码或错误消息包含任一关键词时，请求按优先级切换到同分组的其他渠道。此切换不消耗重试次数，也不依赖自动重试状态码；留空则不启用。",
+    "Channel switch keyword matched": "命中报错切渠道关键词"
   }
 }

@@ -45,39 +45,39 @@ func TestPrepareSwitchWithoutUsedChannelsLeavesParamUntouched(t *testing.T) {
 	assert.Nil(t, retry.TierOverride)
 }
 
-func TestDecideRelayRetryMatchesErrorKeywords(t *testing.T) {
-	previous := operation_setting.AutomaticRetryErrorKeywordsToString()
-	t.Cleanup(func() { operation_setting.AutomaticRetryErrorKeywordsFromString(previous) })
+func TestDecideRelayRetrySwitchesChannelOnErrorKeywords(t *testing.T) {
+	previous := operation_setting.ChannelSwitchErrorKeywordsToString()
+	t.Cleanup(func() { operation_setting.ChannelSwitchErrorKeywordsFromString(previous) })
 
 	matched := func(message, code string, status int) *types.NewAPIError {
 		return types.WithOpenAIError(types.OpenAIError{Message: message, Type: "upstream_error", Code: code}, status)
 	}
 	decisionFor := func(keywords string, err *types.NewAPIError, retries int) PolicyDecision {
-		operation_setting.AutomaticRetryErrorKeywordsFromString(keywords)
+		operation_setting.ChannelSwitchErrorKeywordsFromString(keywords)
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		return DecideRelayRetry(c, err, retries)
 	}
 
-	assert.Equal(t, PolicyDecision{Action: "retry", Reason: "retry_error_matched", Source: "global"},
-		decisionFor("rate_limit_exceeded", matched("upstream says slow down", "rate_limit_exceeded", http.StatusBadRequest), 1),
-		"an error code match retries a status outside the retry rules")
-	assert.Equal(t, PolicyDecision{Action: "retry", Reason: "retry_error_matched", Source: "global"},
+	assert.Equal(t, PolicyDecision{Action: "retry", Reason: DecisionReasonChannelSwitch, Source: "global"},
+		decisionFor("rate_limit_exceeded", matched("upstream says slow down", "rate_limit_exceeded", http.StatusBadRequest), 0),
+		"an error code match switches channel even with no retry budget")
+	assert.Equal(t, PolicyDecision{Action: "retry", Reason: DecisionReasonChannelSwitch, Source: "global"},
 		decisionFor("SLOW DOWN", matched("upstream says slow down", "other_code", http.StatusBadRequest), 1),
 		"a message match is case insensitive")
-	assert.Equal(t, PolicyDecision{Action: "retry", Reason: "retry_error_matched", Source: "global"},
+	assert.Equal(t, PolicyDecision{Action: "retry", Reason: DecisionReasonChannelSwitch, Source: "global"},
 		decisionFor("slow down", matched("upstream says slow down", "other_code", http.StatusGatewayTimeout), 1),
 		"the explicit keyword wins over the always-skipped status list")
 	assert.Equal(t, PolicyDecision{Action: "stop", Reason: "status_not_retryable", Source: "global"},
 		decisionFor("rate_limit_exceeded", matched("upstream says slow down", "other_code", http.StatusBadRequest), 1),
 		"no keyword match keeps the status rules")
 	assert.Equal(t, PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"},
-		decisionFor("rate_limit_exceeded", matched("upstream says slow down", "rate_limit_exceeded", http.StatusBadRequest), 0),
-		"the retry budget still gates a keyword match")
+		decisionFor("rate_limit_exceeded", matched("upstream says slow down", "other_code", http.StatusBadRequest), 0),
+		"no keyword match still needs the retry budget")
 	assert.Equal(t, PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"},
 		decisionFor("rate_limit_exceeded", matched("rate_limit_exceeded", "rate_limit_exceeded", http.StatusOK), 1),
-		"a 2xx response never retries")
+		"a 2xx response never switches")
 	skipErr := types.NewOpenAIError(errors.New("upstream says slow down"), types.ErrorCodeBadResponseStatusCode, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	assert.Equal(t, PolicyDecision{Action: "stop", Reason: "non_retryable_error", Source: "system"},
 		decisionFor("slow down", skipErr, 1),
-		"a non-retryable local error never retries")
+		"a non-retryable local error never switches")
 }
